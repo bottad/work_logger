@@ -7,6 +7,7 @@ This Python program is designed to track working hours, breaks, and holidays. It
 - **Start/Stop Work Sessions**: Automatically track your work hours and breaks.
 - **Manual Logging**: Manually log work hours or breaks for current or past days.
 - **Holiday Tracking**: Log holidays and track how many holiday days you have used.
+- **Public Holidays**: Log public holidays which count as full working hours but don't affect your holiday balance.
 - **View Work Log**: View work hours with weekly aggregation and compare with a weekly pensum (default 42 hours).
 - **Save and Load State**: Work sessions are saved in case of program exit, so you can resume where you left off.
 
@@ -55,12 +56,14 @@ Once the program is running, you can use the following options from the main men
 7. **Manually Start Break**: Log a break start time manually.
 8. **Manually End Break**: Log a break end time manually.
 9. **Manual Log for a Past Day**: Enter work logs for a previous date.
-10. **Log a Holiday**: Log a holiday (counts as 8.4 hours worked).
+10. **Log a Holiday**: Log a holiday (counts as 8.4 hours worked, reduces holiday balance).
+11. **Log a Public Holiday**: Log a public holiday (counts as 8.4 hours worked, does not affect holiday balance).
+12. **Log a Compensation Day**: Log a compensation day (counts as 0 hours worked).
 
 #### View and Exit
 
-11. **View Work Log**: Display your work hours, grouped weekly, and compare against the pensum.
-12. **Exit**: Exit the program.
+13. **View Work Log**: Display your work hours, grouped weekly, and compare against the pensum.
+14. **Exit**: Exit the program.
 
 ### File Structure
 
@@ -124,6 +127,12 @@ In this case, you can use the manual functions to retrospectively log the missin
    ```
    Enter the end time (HH:MM): 17:30
    ```
+
+### Holiday vs Public Holiday
+
+**Holiday**: A personal day off from your allotted holiday balance. Logging a holiday reduces your remaining holiday count and counts as a full work day (8.4 hours) toward your weekly pensum.
+
+**Public Holiday**: A national or company-wide holiday. Logging a public holiday marks the day as a public holiday without counting toward your weekly hours or reducing your personal holiday balance. This allows you to maintain your holiday quota while properly tracking non-working days.
 
 ### Customization
 
