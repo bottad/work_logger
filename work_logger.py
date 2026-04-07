@@ -321,7 +321,9 @@ def view_work_log():
                 # Check if the day is logged as a holiday
                 if "Public Holiday" in row:
                     public_holidays.add(date)  # Add the date to the public holidays set
-                    # Don't add to daily_hours or weekly_hours - public holidays don't count toward totals
+                    daily_hours[date].append(PENSUM / WORKDAYS)  # Add 7.56 hours (one workday) for public holiday
+                    week_start = date - timedelta(days=date.weekday())  # Get the Monday of that week
+                    weekly_hours[week_start] += PENSUM / WORKDAYS
                 elif "Holiday" in row:
                     daily_hours[date].append(8.4)  # 8.4 hours for a holiday
                     holidays.add(date)  # Add the date to the holidays set
@@ -388,8 +390,9 @@ def view_work_log():
                 print(f"{date.strftime('%a, %Y-%m-%d')}: (free)")
                 total_hours_all_weeks += 8.4
             elif date in public_holidays:
-                print(f"{date.strftime('%a, %Y-%m-%d')}: (public holiday)")
-                # Don't add to total - public holidays don't count toward total hours
+                total_for_day = sum(daily_hours[date])
+                print(f"{date.strftime('%a, %Y-%m-%d')}: {total_for_day:.2f} hours (public holiday)")
+                total_hours_all_weeks += total_for_day
             elif date in ill_days:
                 print(f"{date.strftime('%a, %Y-%m-%d')}: (ill)")
                 total_hours_all_weeks += 8.4
