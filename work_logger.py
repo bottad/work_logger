@@ -420,7 +420,7 @@ def parse_log_row(row):
     }
 
 
-def get_entry_hours(parsed):
+def get_entry_hour_split(parsed):
     entry_type = parsed["entry_type"]
 
     if entry_type == "WORK":
@@ -428,23 +428,25 @@ def get_entry_hours(parsed):
             start_time = datetime.strptime(parsed["start"], '%H:%M:%S')
             end_time = datetime.strptime(parsed["end"], '%H:%M:%S')
         except ValueError:
-            return 0.0
+            return 0.0, 0.0
 
         total_minutes = (end_time - start_time).total_seconds() / 60
         worked_minutes = max(0, total_minutes - parsed["break_minutes"])
-        return worked_minutes / 60
+        return worked_minutes / 60, 0.0
 
     if entry_type in {"PAID_TIME_OFF", "PUBLIC_HOLIDAY"}:
         day_amount = parsed["day_amount"] if parsed["day_amount"] is not None else 1.0
-        return DAILY_WORK_HOURS * day_amount
+        return 0.0, DAILY_WORK_HOURS * day_amount
 
     if entry_type == "SICK_DAY":
-        return DAILY_WORK_HOURS
+        # Sick day credit is resolved at day aggregation level to avoid
+        # stacking fixed sick-day credit on top of actually worked hours.
+        return 0.0, 0.0
 
     if entry_type == "COMPENSATION":
-        return 0.0
+        return 0.0, 0.0
 
-    return 0.0
+    return 0.0, 0.0
 
 
 def build_leave_label(entry_type, day_amount):
@@ -468,12 +470,14 @@ def build_leave_label(entry_type, day_amount):
 def view_work_log():
     clear_console()
     try:
-        daily_hours = defaultdict(float)
-        daily_work_only_hours = defaultdict(float)
+        daily_worked_hours = defaultdict(float)
+        daily_credited_hours = defaultdict(float)
+        daily_pensum_hours = defaultdict(float)
         daily_breaks = defaultdict(float)
         daily_labels = defaultdict(set)
-        daily_has_free_day = defaultdict(bool)
-        weekly_hours = defaultdict(float)
+        daily_has_sick_day = defaultdict(bool)
+        weekly_worked_hours = defaultdict(float)
+        weekly_pensum_hours = defaultdict(float)
 
         with open(FILE_NAME, mode='r') as file:
             reader = csv.reader(file)
@@ -484,31 +488,45 @@ def view_work_log():
 
                 date = parsed["date"]
                 entry_type = parsed["entry_type"]
-                hours = get_entry_hours(parsed)
+                worked_hours, credited_hours = get_entry_hour_split(parsed)
 
-                daily_hours[date] += hours
-                week_start = date - timedelta(days=date.weekday())
-                weekly_hours[week_start] += hours
+                daily_worked_hours[date] += worked_hours
+                daily_credited_hours[date] += credited_hours
+                if entry_type == "SICK_DAY":
+                    daily_has_sick_day[date] = True
 
                 if entry_type == "WORK":
-                    daily_work_only_hours[date] += hours
                     daily_breaks[date] += parsed["break_minutes"]
                 else:
                     label = build_leave_label(entry_type, parsed["day_amount"])
                     if label:
                         daily_labels[date].add(label)
-                    if entry_type in {"PAID_TIME_OFF", "PUBLIC_HOLIDAY"}:
-                        daily_has_free_day[date] = True
+
+        # Finalize daily pensum-relevant hours. For sick days, count either the
+        # daily pensum or worked hours (whichever is higher), not both.
+        for date in set(daily_worked_hours.keys()) | set(daily_credited_hours.keys()) | set(daily_has_sick_day.keys()):
+            worked_for_day = daily_worked_hours[date]
+            credited_for_day = daily_credited_hours[date]
+
+            if daily_has_sick_day[date]:
+                daily_pensum_hours[date] = max(worked_for_day, DAILY_WORK_HOURS) + credited_for_day
+            else:
+                daily_pensum_hours[date] = worked_for_day + credited_for_day
+
+            week_start = date - timedelta(days=date.weekday())
+            weekly_worked_hours[week_start] += worked_for_day
+            weekly_pensum_hours[week_start] += daily_pensum_hours[date]
 
         # Print daily hours block-wise by week
         current_week = None
-        total_hours_all_weeks = 0
+        total_worked_all_weeks = 0
+        total_pensum_relevant_all_weeks = 0
         total_diff_all_weeks = 0 
         today = datetime.now().date()
         print("\nWeekly Work Log")
         print("-" * 50)
 
-        for date in sorted(daily_hours.keys()):
+        for date in sorted(daily_pensum_hours.keys()):
             week_start = date - timedelta(days=date.weekday())  # Monday of the current week
             if current_week != week_start:
                 if current_week is not None:
@@ -518,8 +536,8 @@ def view_work_log():
                         days_worked = today.weekday()  # Monday = 0, Friday = 4
                         
                         # Check if today's work hours have been fully logged
-                        if today in daily_hours:
-                            today_hours = daily_hours[today]
+                        if today in daily_pensum_hours:
+                            today_hours = daily_pensum_hours[today]
                             if today_hours > 0:
                                 days_worked = today.weekday() + 1
                                 
@@ -527,15 +545,18 @@ def view_work_log():
                     else:
                         current_pensum = PENSUM
                     
-                    week_diff = weekly_hours[current_week] - current_pensum
+                    week_diff = weekly_pensum_hours[current_week] - current_pensum
                     total_diff_all_weeks += week_diff
                     sign = "+" if week_diff > 0 else ""
                     print(f"Total for week starting {current_week.strftime('%Y-%m-%d')}: "
-                          f"{weekly_hours[current_week]:.2f} hours ({sign}{week_diff:.2f} hours)")
+                        f"worked: {weekly_worked_hours[current_week]:.2f}h, "
+                        f"pensum: {weekly_pensum_hours[current_week]:.2f}h, "
+                        f"diff: {sign}{week_diff:.2f}h")
                     print("-" * 50)
                 current_week = week_start
 
-            total_for_day = daily_hours[date]
+            worked_for_day = daily_worked_hours[date]
+            pensum_for_day = daily_pensum_hours[date]
             total_break_for_day = daily_breaks[date]
             labels = sorted(daily_labels[date])
 
@@ -545,26 +566,24 @@ def view_work_log():
             if labels:
                 detail_parts.append(", ".join(labels))
 
-            # If work was logged on a free day, show an explicit worked-hours annotation.
-            if (
-                daily_has_free_day[date]
-                and daily_work_only_hours[date] > 0
-            ):
-                detail_parts.append(f"worked {daily_work_only_hours[date]:.2f} hours")
+            line = f"{date.strftime('%a, %Y-%m-%d')}: worked: {worked_for_day:.2f}h"
+            if abs(pensum_for_day - worked_for_day) > 0.005:
+                line += f", counted: {pensum_for_day:.2f}h"
 
             if detail_parts:
-                print(f"{date.strftime('%a, %Y-%m-%d')}: {total_for_day:.2f} hours ({'; '.join(detail_parts)})")
+                print(f"{line} ({'; '.join(detail_parts)})")
             else:
-                print(f"{date.strftime('%a, %Y-%m-%d')}: {total_for_day:.2f} hours")
+                print(line)
 
-            total_hours_all_weeks += total_for_day
+            total_worked_all_weeks += worked_for_day
+            total_pensum_relevant_all_weeks += pensum_for_day
 
         if current_week is not None:
             if current_week == today - timedelta(days=today.weekday()):
                 days_worked = today.weekday()  # Monday = 0, Friday = 4
 
-                if today in daily_hours:  # If today's hours are logged
-                    today_hours = daily_hours[today]
+                if today in daily_pensum_hours:  # If today's hours are logged
+                    today_hours = daily_pensum_hours[today]
                     if today_hours > 0:
                         days_worked = today.weekday() + 1
 
@@ -572,17 +591,20 @@ def view_work_log():
             else:
                 current_pensum = PENSUM
 
-            week_diff = weekly_hours[current_week] - current_pensum
+            week_diff = weekly_pensum_hours[current_week] - current_pensum
             total_diff_all_weeks += week_diff
             sign = "+" if week_diff > 0 else ""
             print(f"Total for week starting {current_week.strftime('%Y-%m-%d')}: "
-                  f"{weekly_hours[current_week]:.2f} hours ({sign}{week_diff:.2f} hours)")
+                f"worked: {weekly_worked_hours[current_week]:.2f}h, "
+                f"pensum: {weekly_pensum_hours[current_week]:.2f}h, "
+                f"diff: {sign}{week_diff:.2f}h")
 
         # Summary
         print("-" * 50)
         overall_sign = "+" if total_diff_all_weeks > 0 else ""
-        print(f"Total hours worked: {total_hours_all_weeks:.2f} hours")
-        print(f"Overall difference from pensum: {overall_sign}{total_diff_all_weeks:.2f} hours")
+        print(f"Total actually worked: {total_worked_all_weeks:.2f}h")
+        print(f"Total counted: {total_pensum_relevant_all_weeks:.2f}h")
+        print(f"Overall difference from pensum: {overall_sign}{total_diff_all_weeks:.2f}h")
 
         remaining_holidays = TOTAL_HOLIDAYS - used_holidays
         print(f"Remaining paid time off: {remaining_holidays:.1f} days")
