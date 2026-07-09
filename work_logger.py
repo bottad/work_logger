@@ -10,6 +10,7 @@ from pathlib import Path
 TOTAL_HOLIDAYS = 21  # Total number of holiday days allowed
 PENSUM = 42 * 0.9  # Weekly pensum in hours
 WORKDAYS = 5  # Monday to Friday (5 workdays)
+DAILY_WORK_HOURS = PENSUM / WORKDAYS
 
 #######################################
 # DO NOT CHANGE ANITHING BEYOND HERE! #
@@ -21,6 +22,7 @@ BASE_DIR = Path(__file__).resolve().parent
 FILE_NAME = BASE_DIR / "data" / "work_hours.csv"
 STATE_FILE = BASE_DIR / "data" / "work_state.json"
 HOLIDAY_FILE = BASE_DIR / "data" / "holiday_state.json"
+CSV_HEADER = ["date", "start", "end", "break_minutes", "entry_type", "day_amount"]
 
 # Global variables to store times
 start_time = None
@@ -64,6 +66,14 @@ def clear_state():
     if os.path.exists(STATE_FILE):
         os.remove(STATE_FILE)
 
+
+def ensure_work_log_file():
+    """Create the CSV file with header if it does not exist or is empty."""
+    if not os.path.exists(FILE_NAME) or os.path.getsize(FILE_NAME) == 0:
+        with open(FILE_NAME, mode='w', newline='') as file:
+            writer = csv.writer(file)
+            writer.writerow(CSV_HEADER)
+
 # Function to start working (logs the start time)
 def start_work():
     global start_time
@@ -82,12 +92,14 @@ def stop_work():
         return
 
     end_time = datetime.now()
-    total_time = end_time - start_time - total_break_duration
-    hours_worked = total_time.total_seconds() / 3600
+    total_minutes = (end_time - start_time).total_seconds() / 60
+    break_minutes = max(0, round(total_break_duration.total_seconds() / 60))
+    worked_minutes = max(0, total_minutes - break_minutes)
+    hours_worked = worked_minutes / 60
     print(f"Stopped working at {end_time.strftime('%Y-%m-%d %H:%M:%S')}")
     print(f"Total time worked (excluding breaks): {hours_worked:.2f} hours")
     
-    log_work(start_time, end_time, hours_worked)
+    log_work(start_time, end_time, break_minutes, entry_type="WORK")
     
     clear_state()
 
@@ -116,24 +128,29 @@ def end_break():
         print("You haven't started a break yet!")
 
 # Function to log the working hours to a CSV file
-def log_work(start_time, end_time, hours_worked, description=None):
-    if description == "Holiday":
-        with open(FILE_NAME, mode='a', newline='') as file:
-            writer = csv.writer(file)
-            writer.writerow([start_time.strftime('%Y-%m-%d'), "Holiday", "Holiday", f"{hours_worked:.2f}"])
-    elif description == "Public Holiday":
-        with open(FILE_NAME, mode='a', newline='') as file:
-            writer = csv.writer(file)
-            writer.writerow([start_time.strftime('%Y-%m-%d'), "Public Holiday", "Public Holiday", f"{hours_worked:.2f}"])
-    elif description == "Compensation":
-        with open(FILE_NAME, mode='a', newline='') as file:
-            writer = csv.writer(file)
-            writer.writerow([start_time.strftime('%Y-%m-%d'), "Compensation", "Compensation", "0.00"])
-    else:
-        with open(FILE_NAME, mode='a', newline='') as file:
-            writer = csv.writer(file)
-            writer.writerow([start_time.strftime('%Y-%m-%d'), start_time.strftime('%H:%M:%S'), end_time.strftime('%H:%M:%S'), f"{hours_worked:.2f}"])
-    print(f"Work logged for {start_time.strftime('%Y-%m-%d')}")
+def log_work(start_time, end_time, break_minutes, entry_type="WORK", day_amount=""):
+    ensure_work_log_file()
+
+    start_value = ""
+    end_value = ""
+
+    if entry_type == "WORK":
+        start_value = start_time.strftime('%H:%M:%S')
+        end_value = end_time.strftime('%H:%M:%S')
+
+    date_value = start_time.strftime('%Y-%m-%d')
+    with open(FILE_NAME, mode='a', newline='') as file:
+        writer = csv.writer(file)
+        writer.writerow([
+            date_value,
+            start_value,
+            end_value,
+            str(int(round(break_minutes))),
+            entry_type,
+            str(day_amount) if day_amount != "" else ""
+        ])
+
+    print(f"Work logged for {date_value}")
 
 # Function to manually start work
 def manual_start_work():
@@ -160,10 +177,12 @@ def manual_end_work():
     end_time_str = input("Enter the end time (HH:MM): ")
     end_time = datetime.combine(datetime.now().date(), datetime.strptime(end_time_str, '%H:%M').time())
 
-    total_time = (end_time - start_time) - total_break_duration
-    hours_worked = total_time.total_seconds() / 3600
+    total_minutes = (end_time - start_time).total_seconds() / 60
+    break_minutes = max(0, round(total_break_duration.total_seconds() / 60))
+    worked_minutes = max(0, total_minutes - break_minutes)
+    hours_worked = worked_minutes / 60
 
-    log_work(start_time, end_time, hours_worked)
+    log_work(start_time, end_time, break_minutes, entry_type="WORK")
     clear_state()
 
     print(f"Manual work ended at {end_time.time()}. Total hours worked: {hours_worked:.2f}.")
@@ -213,13 +232,14 @@ def manual_log():
         start_time = datetime.strptime(f"{date_str} {start_time_str}", '%Y-%m-%d %H:%M')
         end_time = datetime.strptime(f"{date_str} {end_time_str}", '%Y-%m-%d %H:%M')
 
-        break_time_minutes = input("Enter total break time in minutes (optional, press Enter to skip): ")
-        break_time = timedelta(minutes=int(break_time_minutes)) if break_time_minutes else timedelta()
+        break_time_minutes_input = input("Enter total break time in minutes (optional, press Enter to skip): ")
+        break_minutes = max(0, int(break_time_minutes_input)) if break_time_minutes_input else 0
 
-        total_time = end_time - start_time - break_time
-        hours_worked = total_time.total_seconds() / 3600
+        total_minutes = (end_time - start_time).total_seconds() / 60
+        worked_minutes = max(0, total_minutes - break_minutes)
+        hours_worked = worked_minutes / 60
 
-        log_work(start_time, end_time, hours_worked)
+        log_work(start_time, end_time, break_minutes, entry_type="WORK")
         print(f"Manually logged {hours_worked:.2f} hours for {work_date.strftime('%Y-%m-%d')}")
 
     except ValueError as e:
@@ -237,32 +257,52 @@ def load_holiday_state():
     if os.path.exists(HOLIDAY_FILE):
         with open(HOLIDAY_FILE, 'r') as f:
             state = json.load(f)
-            used_holidays = state.get("used_holidays", 0)
+            used_holidays = float(state.get("used_holidays", 0))
     else:
-        used_holidays = 0
+        used_holidays = 0.0
 
-# Function to manually log a holiday
-def manual_log_holiday():
+
+def get_day_amount_input():
+    while True:
+        print("1. Full day")
+        print("2. Half day")
+        day_choice = input("Choose duration: ").strip()
+        if day_choice == '1':
+            return 1.0
+        if day_choice == '2':
+            return 0.5
+        print("Invalid duration choice. Please enter 1 or 2.")
+
+
+def day_amount_label(day_amount):
+    return "full day" if abs(day_amount - 1.0) < 0.001 else "half day"
+
+# Function to manually log paid time off (full or half day)
+def manual_log_paid_time_off():
     global used_holidays
 
     clear_console()
 
-    if used_holidays >= TOTAL_HOLIDAYS:
-        print("You have used all your available holiday days.")
+    day_amount = get_day_amount_input()
+
+    if used_holidays + day_amount > TOTAL_HOLIDAYS:
+        print("You do not have enough paid time off remaining for this entry.")
         return
 
-    date_str = input("Enter the date for the holiday (YYYY-MM-DD): ")
+    date_str = input("Enter the date for paid time off (YYYY-MM-DD): ")
 
     try:
-        holiday_date = datetime.strptime(date_str, '%Y-%m-%d').date()
-        hours_worked = PENSUM / WORKDAYS
+        pto_date = datetime.strptime(date_str, '%Y-%m-%d').date()
+        log_work(pto_date, pto_date, 0, entry_type="PAID_TIME_OFF", day_amount=day_amount)
 
-        log_work(holiday_date, holiday_date, hours_worked, description="Holiday")
-
-        used_holidays += 1
+        used_holidays += day_amount
         save_holiday_state()
 
-        print(f"Holiday logged for {holiday_date.strftime('%Y-%m-%d')}. You have {TOTAL_HOLIDAYS - used_holidays} holidays remaining.")
+        remaining_holidays = TOTAL_HOLIDAYS - used_holidays
+        print(
+            f"Paid time off ({day_amount_label(day_amount)}) logged for {pto_date.strftime('%Y-%m-%d')}. "
+            f"You have {remaining_holidays:.1f} days remaining."
+        )
 
     except ValueError:
         print("Invalid date format. Please use YYYY-MM-DD.")
@@ -271,85 +311,194 @@ def manual_log_holiday():
 def manual_log_public_holiday():
     clear_console()
 
+    day_amount = get_day_amount_input()
+
     date_str = input("Enter the date for the public holiday (YYYY-MM-DD): ")
 
     try:
         public_holiday_date = datetime.strptime(date_str, '%Y-%m-%d').date()
-        hours_worked = PENSUM / WORKDAYS
+        log_work(
+            public_holiday_date,
+            public_holiday_date,
+            0,
+            entry_type="PUBLIC_HOLIDAY",
+            day_amount=day_amount
+        )
 
-        log_work(public_holiday_date, public_holiday_date, hours_worked, description="Public Holiday")
-
-        print(f"Public holiday logged for {public_holiday_date.strftime('%Y-%m-%d')}. Holiday balance unchanged.")
+        print(
+            f"Public holiday ({day_amount_label(day_amount)}) logged for "
+            f"{public_holiday_date.strftime('%Y-%m-%d')}. Paid time off balance unchanged."
+        )
 
     except ValueError:
         print("Invalid date format. Please use YYYY-MM-DD.")
 
-# Function to manually log a compensation day
+# Function to manually log a compensation day (full or half day)
 def manual_log_compensation_day():
     clear_console()
+
+    day_amount = get_day_amount_input()
 
     date_str = input("Enter the date for the compensation day (YYYY-MM-DD): ")
 
     try:
         compensation_date = datetime.strptime(date_str, '%Y-%m-%d').date()
         
-        log_work(compensation_date, compensation_date, 0, description="Compensation")
+        log_work(compensation_date, compensation_date, 0, entry_type="COMPENSATION", day_amount=day_amount)
 
-        print(f"Compensation day logged for {compensation_date.strftime('%Y-%m-%d')}.")
+        print(f"Compensation ({day_amount_label(day_amount)}) logged for {compensation_date.strftime('%Y-%m-%d')}.")
 
     except ValueError:
         print("Invalid date format. Please use YYYY-MM-DD.")
+
+
+def manual_log_sick_day():
+    clear_console()
+
+    date_str = input("Enter the date for the sick day (YYYY-MM-DD): ")
+
+    try:
+        sick_date = datetime.strptime(date_str, '%Y-%m-%d').date()
+        log_work(sick_date, sick_date, 0, entry_type="SICK_DAY", day_amount=1.0)
+        print(f"Sick day logged for {sick_date.strftime('%Y-%m-%d')}.")
+    except ValueError:
+        print("Invalid date format. Please use YYYY-MM-DD.")
+
+
+def manual_log_leave_submenu():
+    clear_console()
+    print("\n--- Leave Logging ---")
+    print("1. Compensation (full/half day)")
+    print("2. Paid Time Off (full/half day)")
+    print("3. Sick Day (full day)")
+    print("4. Public Holiday (full/half day)")
+
+    leave_choice = input("Choose leave type: ").strip()
+
+    if leave_choice == '1':
+        manual_log_compensation_day()
+    elif leave_choice == '2':
+        manual_log_paid_time_off()
+    elif leave_choice == '3':
+        manual_log_sick_day()
+    elif leave_choice == '4':
+        manual_log_public_holiday()
+    else:
+        print("Invalid leave option, please try again.")
+
+
+def parse_log_row(row):
+    if len(row) < 6:
+        return None
+
+    if row[:6] == CSV_HEADER:
+        return None
+
+    try:
+        date = datetime.strptime(row[0], '%Y-%m-%d').date()
+    except ValueError:
+        return None
+
+    try:
+        break_minutes = int(float(row[3]))
+    except ValueError:
+        return None
+
+    entry_type = (row[4] or "WORK").strip().upper()
+    try:
+        day_amount = float(row[5]) if row[5] != "" else None
+    except ValueError:
+        day_amount = None
+
+    return {
+        "date": date,
+        "start": row[1],
+        "end": row[2],
+        "break_minutes": break_minutes,
+        "entry_type": entry_type,
+        "day_amount": day_amount
+    }
+
+
+def get_entry_hours(parsed):
+    entry_type = parsed["entry_type"]
+
+    if entry_type == "WORK":
+        try:
+            start_time = datetime.strptime(parsed["start"], '%H:%M:%S')
+            end_time = datetime.strptime(parsed["end"], '%H:%M:%S')
+        except ValueError:
+            return 0.0
+
+        total_minutes = (end_time - start_time).total_seconds() / 60
+        worked_minutes = max(0, total_minutes - parsed["break_minutes"])
+        return worked_minutes / 60
+
+    if entry_type in {"PAID_TIME_OFF", "PUBLIC_HOLIDAY"}:
+        day_amount = parsed["day_amount"] if parsed["day_amount"] is not None else 1.0
+        return DAILY_WORK_HOURS * day_amount
+
+    if entry_type == "SICK_DAY":
+        return DAILY_WORK_HOURS
+
+    if entry_type == "COMPENSATION":
+        return 0.0
+
+    return 0.0
+
+
+def build_leave_label(entry_type, day_amount):
+    if entry_type == "PAID_TIME_OFF":
+        if day_amount is None:
+            return "paid time off"
+        return f"paid time off ({day_amount_label(day_amount)})"
+    if entry_type == "COMPENSATION":
+        if day_amount is None:
+            return "compensation"
+        return f"compensation ({day_amount_label(day_amount)})"
+    if entry_type == "SICK_DAY":
+        return "sick day"
+    if entry_type == "PUBLIC_HOLIDAY":
+        if day_amount is None:
+            return "public holiday"
+        return f"public holiday ({day_amount_label(day_amount)})"
+    return ""
 
 # Function to view the work logs with weekly aggregation and pensum comparison
 def view_work_log():
     clear_console()
     try:
-        daily_hours = defaultdict(list)
-        daily_breaks = defaultdict(list)  # To track daily break times in minutes
+        daily_hours = defaultdict(float)
+        daily_work_only_hours = defaultdict(float)
+        daily_breaks = defaultdict(float)
+        daily_labels = defaultdict(set)
+        daily_has_free_day = defaultdict(bool)
         weekly_hours = defaultdict(float)
-        holidays = set()  # To keep track of holiday dates
-        public_holidays = set()  # To keep track of public holiday dates
-        ill_days = set() # To keep track of ill dates
-        compensation_days = set()  # To keep track of compensation days
 
         with open(FILE_NAME, mode='r') as file:
             reader = csv.reader(file)
             for row in reader:
-                date_str, start, end, hours = row[:4]
-                date = datetime.strptime(date_str, '%Y-%m-%d').date()
+                parsed = parse_log_row(row)
+                if not parsed:
+                    continue
 
-                # Check if the day is logged as a holiday
-                if "Public Holiday" in row:
-                    public_holidays.add(date)  # Add the date to the public holidays set
-                    daily_hours[date].append(PENSUM / WORKDAYS)  # Add 7.56 hours (one workday) for public holiday
-                    week_start = date - timedelta(days=date.weekday())  # Get the Monday of that week
-                    weekly_hours[week_start] += PENSUM / WORKDAYS
-                elif "Holiday" in row:
-                    daily_hours[date].append(8.4)  # 8.4 hours for a holiday
-                    holidays.add(date)  # Add the date to the holidays set
-                    week_start = date - timedelta(days=date.weekday())  # Get the Monday of that week
-                    weekly_hours[week_start] += 8.4
-                elif "ill" in row:
-                    daily_hours[date].append(8.4)  # 8.4 hours for a holiday
-                    ill_days.add(date)  # Add the date to the holidays set
-                    week_start = date - timedelta(days=date.weekday())  # Get the Monday of that week
-                    weekly_hours[week_start] += 8.4
-                elif "Compensation" in row:
-                    daily_hours[date].append(0)  # 0 hours for a compensation day
-                    compensation_days.add(date)  # Add the date to the compensation days set
-                    # Don't add to weekly_hours - compensation days are 0 hours
+                date = parsed["date"]
+                entry_type = parsed["entry_type"]
+                hours = get_entry_hours(parsed)
+
+                daily_hours[date] += hours
+                week_start = date - timedelta(days=date.weekday())
+                weekly_hours[week_start] += hours
+
+                if entry_type == "WORK":
+                    daily_work_only_hours[date] += hours
+                    daily_breaks[date] += parsed["break_minutes"]
                 else:
-                    # Parse start and end times to calculate break
-                    start_time = datetime.strptime(start, '%H:%M:%S')
-                    end_time = datetime.strptime(end, '%H:%M:%S')
-                    total_worked_time = (end_time - start_time).total_seconds() / 3600
-                    break_time_minutes = (total_worked_time - float(hours)) * 60
-
-                    daily_hours[date].append(float(hours))
-                    daily_breaks[date].append(break_time_minutes)
-                    
-                    week_start = date - timedelta(days=date.weekday())  # Get the Monday of that week
-                    weekly_hours[week_start] += float(hours)
+                    label = build_leave_label(entry_type, parsed["day_amount"])
+                    if label:
+                        daily_labels[date].add(label)
+                    if entry_type in {"PAID_TIME_OFF", "PUBLIC_HOLIDAY"}:
+                        daily_has_free_day[date] = True
 
         # Print daily hours block-wise by week
         current_week = None
@@ -370,7 +519,7 @@ def view_work_log():
                         
                         # Check if today's work hours have been fully logged
                         if today in daily_hours:
-                            today_hours = sum(daily_hours[today])
+                            today_hours = daily_hours[today]
                             if today_hours > 0:
                                 days_worked = today.weekday() + 1
                                 
@@ -386,31 +535,36 @@ def view_work_log():
                     print("-" * 50)
                 current_week = week_start
 
-            if date in holidays:
-                print(f"{date.strftime('%a, %Y-%m-%d')}: (free)")
-                total_hours_all_weeks += 8.4
-            elif date in public_holidays:
-                total_for_day = sum(daily_hours[date])
-                print(f"{date.strftime('%a, %Y-%m-%d')}: {total_for_day:.2f} hours (public holiday)")
-                total_hours_all_weeks += total_for_day
-            elif date in ill_days:
-                print(f"{date.strftime('%a, %Y-%m-%d')}: (ill)")
-                total_hours_all_weeks += 8.4
-            elif date in compensation_days:
-                print(f"{date.strftime('%a, %Y-%m-%d')}: (compensation)")
-                total_hours_all_weeks += 0
+            total_for_day = daily_hours[date]
+            total_break_for_day = daily_breaks[date]
+            labels = sorted(daily_labels[date])
+
+            detail_parts = []
+            if total_break_for_day > 0:
+                detail_parts.append(f"Break: {total_break_for_day:.0f} minutes")
+            if labels:
+                detail_parts.append(", ".join(labels))
+
+            # If work was logged on a free day, show an explicit worked-hours annotation.
+            if (
+                daily_has_free_day[date]
+                and daily_work_only_hours[date] > 0
+            ):
+                detail_parts.append(f"worked {daily_work_only_hours[date]:.2f} hours")
+
+            if detail_parts:
+                print(f"{date.strftime('%a, %Y-%m-%d')}: {total_for_day:.2f} hours ({'; '.join(detail_parts)})")
             else:
-                total_for_day = sum(daily_hours[date])
-                total_break_for_day = sum(daily_breaks[date])
-                print(f"{date.strftime('%a, %Y-%m-%d')}: {total_for_day:.2f} hours (Break: {total_break_for_day:.0f} minutes)")
-                total_hours_all_weeks += total_for_day
+                print(f"{date.strftime('%a, %Y-%m-%d')}: {total_for_day:.2f} hours")
+
+            total_hours_all_weeks += total_for_day
 
         if current_week is not None:
             if current_week == today - timedelta(days=today.weekday()):
                 days_worked = today.weekday()  # Monday = 0, Friday = 4
 
                 if today in daily_hours:  # If today's hours are logged
-                    today_hours = sum(daily_hours[today])
+                    today_hours = daily_hours[today]
                     if today_hours > 0:
                         days_worked = today.weekday() + 1
 
@@ -431,7 +585,7 @@ def view_work_log():
         print(f"Overall difference from pensum: {overall_sign}{total_diff_all_weeks:.2f} hours")
 
         remaining_holidays = TOTAL_HOLIDAYS - used_holidays
-        print(f"Remaining holidays: {remaining_holidays}")
+        print(f"Remaining paid time off: {remaining_holidays:.1f} days")
 
     except FileNotFoundError:
         print("No work log found. Start logging your hours first.")
@@ -442,6 +596,7 @@ def view_work_log():
 # Main menu to navigate the program
 def main_menu():
     clear_console()
+    ensure_work_log_file()
     load_state()
     load_holiday_state()
 
@@ -458,13 +613,11 @@ def main_menu():
         print("7.  Manually Start Break")
         print("8.  Manually End Break")
         print("9.  Manual Log for a Past Day")
-        print("10. Log a Holiday")
-        print("11. Log a Public Holiday")
-        print("12. Log a Compensation Day")
+        print("10. Log Leave (Compensation / Paid Time Off / Sick Day / Public Holiday)")
 
         print("\n--- View and Exit ---")
-        print("13. View Work Log")
-        print("14. Exit")
+        print("11. View Work Log")
+        print("12. Exit")
 
         choice = input("Enter your choice: ")
 
@@ -487,14 +640,10 @@ def main_menu():
         elif choice == '9':
             manual_log()
         elif choice == '10':
-            manual_log_holiday()
+            manual_log_leave_submenu()
         elif choice == '11':
-            manual_log_public_holiday()
-        elif choice == '12':
-            manual_log_compensation_day()
-        elif choice == '13':
             view_work_log()
-        elif choice == '14':
+        elif choice == '12':
             print("Exiting the program.")
             break
         else:
