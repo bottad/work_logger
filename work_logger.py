@@ -21,14 +21,12 @@ BASE_DIR = Path(__file__).resolve().parent
 # Filepaths
 FILE_NAME = BASE_DIR / "data" / "work_hours.csv"
 STATE_FILE = BASE_DIR / "data" / "work_state.json"
-HOLIDAY_FILE = BASE_DIR / "data" / "holiday_state.json"
 CSV_HEADER = ["date", "start", "end", "break_minutes", "entry_type", "day_amount"]
 
 # Global variables to store times
 start_time = None
 break_start_time = None
 total_break_duration = timedelta()
-used_holidays = 0
 
 # Function that clears the console for cleaner seperation of the main menu and the log display
 def clear_console():
@@ -245,21 +243,29 @@ def manual_log():
     except ValueError as e:
         print(f"Error: {e}. Please enter the date and times in the correct format.")
 
-# Function to save holiday state to a file
-def save_holiday_state():
-    global used_holidays
-    with open(HOLIDAY_FILE, 'w') as f:
-        json.dump({"used_holidays": used_holidays}, f)
+def get_used_paid_time_off_for_year(year):
+    used_days = 0.0
 
-# Function to load the holiday state from a file
-def load_holiday_state():
-    global used_holidays
-    if os.path.exists(HOLIDAY_FILE):
-        with open(HOLIDAY_FILE, 'r') as f:
-            state = json.load(f)
-            used_holidays = float(state.get("used_holidays", 0))
-    else:
-        used_holidays = 0.0
+    if not os.path.exists(FILE_NAME):
+        return used_days
+
+    with open(FILE_NAME, mode='r') as file:
+        reader = csv.reader(file)
+        for row in reader:
+            parsed = parse_log_row(row)
+            if not parsed:
+                continue
+
+            if parsed["entry_type"] != "PAID_TIME_OFF":
+                continue
+
+            if parsed["date"].year != year:
+                continue
+
+            day_amount = parsed["day_amount"] if parsed["day_amount"] is not None else 1.0
+            used_days += day_amount
+
+    return used_days
 
 
 def get_day_amount_input():
@@ -279,30 +285,32 @@ def day_amount_label(day_amount):
 
 # Function to manually log paid time off (full or half day)
 def manual_log_paid_time_off():
-    global used_holidays
-
     clear_console()
 
     day_amount = get_day_amount_input()
-
-    if used_holidays + day_amount > TOTAL_HOLIDAYS:
-        print("You do not have enough paid time off remaining for this entry.")
-        return
 
     date_str = input("Enter the date for paid time off (YYYY-MM-DD): ")
 
     try:
         pto_date = datetime.strptime(date_str, '%Y-%m-%d').date()
+        current_year = datetime.now().year
+
+        if pto_date.year == current_year:
+            used_holidays = get_used_paid_time_off_for_year(current_year)
+            if used_holidays + day_amount > TOTAL_HOLIDAYS:
+                print("You do not have enough paid time off remaining for this entry.")
+                return
+
         log_work(pto_date, pto_date, 0, entry_type="PAID_TIME_OFF", day_amount=day_amount)
 
-        used_holidays += day_amount
-        save_holiday_state()
-
+        used_holidays = get_used_paid_time_off_for_year(current_year)
         remaining_holidays = TOTAL_HOLIDAYS - used_holidays
         print(
             f"Paid time off ({day_amount_label(day_amount)}) logged for {pto_date.strftime('%Y-%m-%d')}. "
-            f"You have {remaining_holidays:.1f} days remaining."
+            f"You have {remaining_holidays:.1f} days remaining in {current_year}."
         )
+        if pto_date.year != current_year:
+            print("This entry is outside the current year and does not affect the current-year balance.")
 
     except ValueError:
         print("Invalid date format. Please use YYYY-MM-DD.")
@@ -606,8 +614,10 @@ def view_work_log():
         print(f"Total counted: {total_pensum_relevant_all_weeks:.2f}h")
         print(f"Overall difference from pensum: {overall_sign}{total_diff_all_weeks:.2f}h")
 
+        current_year = datetime.now().year
+        used_holidays = get_used_paid_time_off_for_year(current_year)
         remaining_holidays = TOTAL_HOLIDAYS - used_holidays
-        print(f"Remaining paid time off: {remaining_holidays:.1f} days")
+        print(f"Paid time off ({current_year}): \n\r   Used: {used_holidays:.1f}/{TOTAL_HOLIDAYS:.1f} days, remainining: {remaining_holidays:.1f} days")
 
     except FileNotFoundError:
         print("No work log found. Start logging your hours first.")
@@ -620,7 +630,6 @@ def main_menu():
     clear_console()
     ensure_work_log_file()
     load_state()
-    load_holiday_state()
 
     while True:
         print("\n--- Live Commands ---")

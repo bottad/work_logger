@@ -26,7 +26,6 @@ This Python program is designed to track working hours, breaks, and holidays. It
 2. Make sure the `data` folder exists:
     ```
     data/
-    ├── holiday_state.json (holiday counter created by the program)
     ├── work_hours.csv (work log created by the program)
     └── work_state.json (temporary file created by the program)
     ```
@@ -71,7 +70,8 @@ The program uses the following files to store data:
    - `date,start,end,break_minutes,entry_type,day_amount`
    - `entry_type` values: `WORK`, `PAID_TIME_OFF`, `COMPENSATION`, `SICK_DAY`, `PUBLIC_HOLIDAY`
 - `data/work_state.json`: Saves the current work session's state until this work day is finished (start time, break time).
-- `data/holiday_state.json`: Tracks the number of holidays used.
+
+Paid time off usage is derived directly from `data/work_hours.csv` by summing `PAID_TIME_OFF` entries in the current calendar year.
 
 ### Example Workflow
 
@@ -137,6 +137,8 @@ In this case, you can use the manual functions to retrospectively log the missin
 **Sick Day**: Logged as one full daily pensum.
 
 **Public Holiday**: A national or company-wide holiday. Logging a public holiday works like paid time off (full or half day) and does not reduce paid time off balance.
+
+Only paid time off entries from the current year reduce the shown holiday balance.
 
 ### Customization
 
