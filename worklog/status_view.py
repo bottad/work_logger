@@ -1,6 +1,7 @@
 """Prints the running session and break."""
 
-import config
+# After this time, a running break is flagged as possibly forgotten
+LONG_BREAK_MINUTES = 90
 
 
 def format_since(moment, now):
@@ -22,5 +23,5 @@ def print_status(session, now):
 
     if session.break_start is not None:
         minutes = session.open_break(now).total_seconds() / 60
-        hint = "  <-- still running, forgot to end it?" if minutes > config.LONG_BREAK_MINUTES else ""
+        hint = "  <-- still running, forgot to end it?" if minutes > LONG_BREAK_MINUTES else ""
         print(f"ON BREAK since {format_since(session.break_start, now)} ({minutes:.0f} min){hint}")

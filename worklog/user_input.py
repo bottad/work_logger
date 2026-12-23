@@ -40,6 +40,24 @@ def ask_date(prompt):
         return None
 
 
+def ask_number(prompt, default, maximum):
+    """Ask for a number from 0 to the maximum until it is valid. Returns the default if left empty."""
+    while True:
+        answer = input(f"{prompt} (Enter for {default}): ").strip()
+        if not answer:
+            return default
+
+        try:
+            number = float(answer)
+        except ValueError:
+            print("Invalid number. Please use a format like 0.9.")
+            continue
+
+        if 0 <= number <= maximum:
+            return int(number) if number.is_integer() else number
+        print(f"The number must be from 0 to {maximum}.")
+
+
 def ask_day_amount():
     """Ask for a full or half day until the answer is valid."""
     while True:

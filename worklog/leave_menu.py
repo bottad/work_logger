@@ -2,12 +2,11 @@
 
 from datetime import datetime
 
-from worklog.balance_calc import (
-    COMPENSATION, PAID_TIME_OFF, PUBLIC_HOLIDAY, SICK_DAY, LogEntry, calculate_holiday_balance
-)
-from worklog.file_handler import append_entry, ensure_log_file, read_entries
+from worklog.balance_calc import COMPENSATION, PAID_TIME_OFF, PUBLIC_HOLIDAY, SICK_DAY, LogEntry
 from worklog.log_view import format_day_amount
 from worklog.user_input import ask_date, ask_day_amount, clear_console
+from worklog.work_menu import log_entry
+from worklog.year_loader import load_year
 
 
 def log_leave():
@@ -49,19 +48,18 @@ def log_paid_time_off():
     if date is None:
         return
 
-    ensure_log_file()
     today = datetime.now().date()
     is_current_year = date.year == today.year
-    if is_current_year and day_amount > calculate_holiday_balance(read_entries(), today).remaining:
+    if is_current_year and day_amount > load_year(today.year, today).holidays.remaining:
         print("You do not have enough paid time off remaining for this entry.")
         return
 
     append_leave(date, PAID_TIME_OFF, day_amount)
-    holidays = calculate_holiday_balance(read_entries(), today)
-    print(f"Paid time off ({format_day_amount(day_amount)}) logged for {date}. "
-          f"You have {holidays.remaining:.1f} days remaining in {holidays.year}.")
-    if not is_current_year:
-        print("This entry is outside the current year and does not affect the current-year balance.")
+    print(f"Paid time off ({format_day_amount(day_amount)}) logged for {date}.")
+    if is_current_year:
+        print(f"You have {load_year(today.year, today).holidays.remaining:.1f} days remaining in {today.year}.")
+    else:
+        print(f"It counts for {date.year} and was not checked against the remaining days.")
 
 
 def log_sick_day():
@@ -84,5 +82,4 @@ def log_public_holiday():
 
 
 def append_leave(date, entry_type, day_amount):
-    append_entry(LogEntry(date, entry_type, day_amount=day_amount))
-    print(f"Work logged for {date}")
+    log_entry(LogEntry(date, entry_type, day_amount=day_amount))

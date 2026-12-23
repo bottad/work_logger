@@ -1,6 +1,5 @@
-"""Prints the weekly work log."""
+"""Prints the weekly work log of a year."""
 
-import config
 from worklog.balance_calc import COMPENSATION, PAID_TIME_OFF, PUBLIC_HOLIDAY, SICK_DAY
 
 LEAVE_NAMES = {
@@ -28,15 +27,17 @@ def format_difference(hours):
     return f"{'+' if hours > 0 else ''}{hours:.2f}h"
 
 
-def print_work_log(work_log, holidays):
-    print("\nWeekly Work Log")
+def print_work_log(work_log, next_year_entries=()):
+    """Print the work log of a year. Entries of the next year are only listed as planned."""
+    print(f"\nWeekly Work Log {work_log.settings.year}")
     print(SEPARATOR)
     for week in work_log.weeks:
         print_week(week)
     print_summary(work_log)
-    print_holidays(holidays)
-    if work_log.planned:
-        print_planned(work_log.planned)
+    print_leave(work_log)
+    planned = [*work_log.planned, *next_year_entries]
+    if planned:
+        print_planned(planned)
 
 
 def print_week(week):
@@ -70,16 +71,27 @@ def print_day(day):
 
 def print_summary(work_log):
     if work_log.starts_too_early:
-        print(f"WARNING: there are entries before START_DATE ({config.START_DATE}), they count fully as overtime.")
+        print(f"WARNING: there are entries before start_date ({work_log.settings.start_date}), "
+              "they count fully as overtime.")
     print(f"Total actually worked: {work_log.worked:.2f}h")
     print(f"Total counted: {work_log.counted:.2f}h")
+    if work_log.carried_over_hours:
+        print(f"Difference this year: {format_difference(work_log.year_difference)}")
+        print(f"Carried over from {work_log.settings.year - 1}: {format_difference(work_log.carried_over_hours)}")
     print(f"Overall difference from pensum: {format_difference(work_log.difference)}")
 
 
-def print_holidays(holidays):
-    print(f"Paid time off ({holidays.year}):")
+def print_leave(work_log):
+    holidays = work_log.holidays
+    year = work_log.settings.year
+    carried_over = f" ({holidays.carried_over:.1f} from {year - 1})" if holidays.carried_over else ""
+    print(f"Paid time off ({year}):")
     print(f"   Used: {holidays.used:.1f}, planned: {holidays.planned:.1f}, "
-          f"remaining: {holidays.remaining:.1f} of {config.TOTAL_HOLIDAYS} days")
+          f"remaining: {holidays.remaining:.1f} of {holidays.total:.1f} days{carried_over}")
+    print(f"Other leave ({year}):")
+    print(f"   Sick: {work_log.count_leave_days(SICK_DAY):.1f}, "
+          f"public holidays: {work_log.count_leave_days(PUBLIC_HOLIDAY):.1f}, "
+          f"compensation: {work_log.count_leave_days(COMPENSATION):.1f} days")
 
 
 def print_planned(entries):

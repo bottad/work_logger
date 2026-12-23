@@ -3,12 +3,11 @@
 from datetime import datetime
 
 from worklog import work_menu
-from worklog.balance_calc import calculate_holiday_balance, calculate_work_log
-from worklog.file_handler import ensure_log_file, load_session, read_entries
+from worklog.file_handling import SettingsError, load_session
 from worklog.leave_menu import log_leave
-from worklog.log_view import print_work_log
 from worklog.status_view import print_status
 from worklog.user_input import clear_console
+from worklog.year_menu import ensure_settings, view_current_year, view_past_year
 
 MENU = """
 --- Live Commands ---
@@ -27,7 +26,8 @@ MENU = """
 
 --- View and Exit ---
 11. View Work Log
-12. Exit"""
+12. View Past Year
+13. Exit"""
 
 SESSION_OPTIONS = {
     '1': work_menu.start_work,
@@ -41,26 +41,12 @@ SESSION_OPTIONS = {
 }
 
 
-def view_work_log():
-    clear_console()
-    today = datetime.now().date()
-    try:
-        entries = read_entries()
-    except FileNotFoundError:
-        print("No work log found. Start logging your hours first.")
-    else:
-        print_work_log(calculate_work_log(entries, today), calculate_holiday_balance(entries, today))
-
-    input("\nPress Enter to return to the main menu...")
-    clear_console()
-
-
 def main_menu():
     clear_console()
-    ensure_log_file()
     session = load_session()
 
     while True:
+        ensure_settings(datetime.now().year)
         print_status(session, datetime.now())
         print(MENU)
         choice = input("Enter your choice (Enter to refresh the status): ").strip()
@@ -74,8 +60,10 @@ def main_menu():
         elif choice == '10':
             log_leave()
         elif choice == '11':
-            view_work_log()
+            view_current_year()
         elif choice == '12':
+            view_past_year()
+        elif choice == '13':
             print("Exiting the program.")
             break
         else:
@@ -83,4 +71,7 @@ def main_menu():
 
 
 if __name__ == "__main__":
-    main_menu()
+    try:
+        main_menu()
+    except SettingsError as e:
+        print(f"Please correct your settings. {e}")

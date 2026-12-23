@@ -1,4 +1,4 @@
-"""The running work session. Saving it is up to the file handler."""
+"""The running work session. Saving it is up to file_handling."""
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta

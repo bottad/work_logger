@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from worklog.balance_calc import WORK, LogEntry
-from worklog.file_handler import append_entry, delete_session, save_session
+from worklog.file_handling import append_entry, delete_session, has_settings, save_session
 from worklog.status_view import format_since, print_status
 from worklog.user_input import ask_time, clear_console
 
@@ -147,8 +147,7 @@ def manual_log():
         return
 
     entry = create_work_entry(start, end, break_minutes)
-    append_entry(entry)
-    print(f"Work logged for {entry.date}")
+    log_entry(entry)
     print(f"Manually logged {entry.worked_hours:.2f} hours for {entry.date}")
 
 
@@ -183,9 +182,16 @@ def create_work_entry(start, end, break_minutes):
     return LogEntry(start.date(), WORK, start, end, break_minutes)
 
 
-def log_session(session, entry):
-    """Log the finished session and get ready for the next one."""
+def log_entry(entry):
     append_entry(entry)
     print(f"Work logged for {entry.date}")
+    year = entry.date.year
+    if year < datetime.now().year and not has_settings(year):
+        print(f"WARNING: there are no settings for {year}, so this entry does not count anywhere.")
+
+
+def log_session(session, entry):
+    """Log the finished session and get ready for the next one."""
+    log_entry(entry)
     session.reset()
     delete_session()

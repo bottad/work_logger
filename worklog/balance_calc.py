@@ -1,10 +1,10 @@
-"""Calculates worked, counted and expected hours, and the holiday balance."""
+"""Calculates worked, counted and expected hours, and the holiday balance of a year."""
 
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-import config
+from worklog.year_settings import YearSettings
 
 WORK = "WORK"
 PAID_TIME_OFF = "PAID_TIME_OFF"
@@ -37,9 +37,17 @@ class LogEntry:
 
 
 @dataclass(frozen=True)
+class Carryover:
+    """What a year takes over from the year before."""
+    hours: float = 0.0
+    holidays: float = 0.0
+
+
+@dataclass(frozen=True)
 class DayTotal:
     date: date
     entries: list[LogEntry]
+    daily_hours: float
 
     @property
     def worked(self):
@@ -49,12 +57,12 @@ class DayTotal:
     def counted(self):
         """Worked hours plus the hours credited for leave."""
         credited = sum(
-            config.DAILY_WORK_HOURS * entry.leave_days
+            self.daily_hours * entry.leave_days
             for entry in self.entries if entry.entry_type in (PAID_TIME_OFF, PUBLIC_HOLIDAY)
         )
-        # A sick day fills up the day to the daily pensum instead of adding to the worked hours
+        # A sick day fills up the day to the daily hours instead of adding to the worked hours
         if any(entry.entry_type == SICK_DAY for entry in self.entries):
-            return max(self.worked, config.DAILY_WORK_HOURS) + credited
+            return max(self.worked, self.daily_hours) + credited
         return self.worked + credited
 
     @property
@@ -64,6 +72,7 @@ class DayTotal:
 
 @dataclass(frozen=True)
 class WeekTotal:
+    """The days of a week that belong to the year of the work log."""
     start: date
     days: list[DayTotal]
     expected: float
@@ -82,9 +91,30 @@ class WeekTotal:
 
 
 @dataclass(frozen=True)
+class HolidayBalance:
+    """Paid time off of a year in days. Planned days are after today."""
+    allowance: float
+    carried_over: float
+    used: float
+    planned: float
+
+    @property
+    def total(self):
+        return self.allowance + self.carried_over
+
+    @property
+    def remaining(self):
+        return self.total - self.used - self.planned
+
+
+@dataclass(frozen=True)
 class WorkLog:
+    """The calculated work log of a year."""
+    settings: YearSettings
     weeks: list[WeekTotal]
     planned: list[LogEntry]
+    holidays: HolidayBalance
+    carried_over_hours: float
 
     @property
     def worked(self):
@@ -95,43 +125,52 @@ class WorkLog:
         return sum(week.counted for week in self.weeks)
 
     @property
-    def difference(self):
+    def year_difference(self):
+        """Difference from the expected hours, without the hours carried over."""
         return sum(week.difference for week in self.weeks)
+
+    @property
+    def difference(self):
+        return self.carried_over_hours + self.year_difference
 
     @property
     def starts_too_early(self):
         """Whether there are entries before the first day hours are expected."""
-        return any(day.date < config.START_DATE for week in self.weeks for day in week.days)
+        return any(day.date < self.settings.start_date for week in self.weeks for day in week.days)
+
+    def count_leave_days(self, entry_type):
+        """Return the days of a leave type up to today."""
+        return sum(
+            entry.leave_days
+            for week in self.weeks for day in week.days for entry in day.entries
+            if entry.entry_type == entry_type
+        )
 
 
-@dataclass(frozen=True)
-class HolidayBalance:
-    """Paid time off of one year in days. Planned days are after today."""
-    year: int
-    used: float
-    planned: float
+def calculate_carryover(rules, last_year=None):
+    """Return what is carried over from the work log of the last year, if there is one."""
+    hours = last_year.difference if last_year else 0.0
+    holidays = last_year.holidays.remaining if last_year else 0.0
 
-    @property
-    def remaining(self):
-        return config.TOTAL_HOLIDAYS - self.used - self.planned
+    if rules.hours is not None:
+        hours = rules.hours
+    else:
+        hours = limit(hours - rules.paid_out_hours, rules.max_hours)
 
+    if rules.holidays is not None:
+        holidays = rules.holidays
+    else:
+        holidays = limit(holidays, rules.max_holidays)
 
-def get_week_start(day):
-    """Return the Monday of the week."""
-    return day - timedelta(days=day.weekday())
-
-
-def get_expected_hours(week_start, today, today_has_hours):
-    """Return the pensum for a week, counting only the days from START_DATE up to today."""
-    first_day = max(0, (config.START_DATE - week_start).days)
-    days = config.WORKDAYS
-    if week_start == get_week_start(today):
-        days = min(today.weekday() + (1 if today_has_hours else 0), config.WORKDAYS)
-    return config.DAILY_WORK_HOURS * max(0, days - first_day)
+    return Carryover(hours, holidays)
 
 
-def calculate_work_log(entries, today):
-    """Total the entries per day and week. Entries after today are planned and don't count yet."""
+def limit(value, maximum):
+    return value if maximum is None else min(value, maximum)
+
+
+def calculate_work_log(entries, settings, carryover, today):
+    """Total the entries of a year per day and week. Entries after today don't count yet."""
     entries_by_date = defaultdict(list)
     planned = []
     for entry in entries:
@@ -140,31 +179,47 @@ def calculate_work_log(entries, today):
         else:
             entries_by_date[entry.date].append(entry)
 
-    days = {day: DayTotal(day, day_entries) for day, day_entries in entries_by_date.items()}
-    today_has_hours = today in days and days[today].counted > 0
+    days = {
+        day: DayTotal(day, day_entries, settings.get_daily_hours(day))
+        for day, day_entries in entries_by_date.items()
+    }
+    return WorkLog(
+        settings=settings,
+        weeks=calculate_weeks(days, settings, today),
+        planned=planned,
+        holidays=calculate_holidays(entries, settings, carryover, today),
+        carried_over_hours=carryover.hours,
+    )
 
-    # Go through every week, so weeks without entries count as missing hours
+
+def calculate_weeks(days, settings, today):
+    """Total every week of the year up to today, so weeks without entries count as missing hours."""
+    # Today is only expected once it has hours
+    today_has_hours = today in days and days[today].counted > 0
+    last_expected = today if today_has_hours else today - timedelta(days=1)
+
     weeks = []
-    week_start = get_week_start(min([config.START_DATE, *days]))
-    while week_start <= today:
+    first_day = date(settings.year, 1, 1)
+    week_start = first_day - timedelta(days=first_day.weekday())
+    while week_start <= min(today, date(settings.year, 12, 31)):
         week_dates = [week_start + timedelta(days=i) for i in range(7)]
-        logged_days = [days[day] for day in week_dates if day in days]
-        expected = get_expected_hours(week_start, today, today_has_hours)
+        year_dates = [day for day in week_dates if day.year == settings.year]
+        logged_days = [days[day] for day in year_dates if day in days]
+        expected = sum(
+            settings.get_daily_hours(day)
+            for day in year_dates if settings.is_workday(day) and day <= last_expected
+        )
         if logged_days or expected > 0:
             weeks.append(WeekTotal(week_start, logged_days, expected))
         week_start += timedelta(days=7)
+    return weeks
 
-    return WorkLog(weeks, planned)
 
-
-def calculate_holiday_balance(entries, today):
-    """Return the paid time off balance of the current year."""
-    booked = [
-        entry for entry in entries
-        if entry.entry_type == PAID_TIME_OFF and entry.date.year == today.year
-    ]
+def calculate_holidays(entries, settings, carryover, today):
+    booked = [entry for entry in entries if entry.entry_type == PAID_TIME_OFF]
     return HolidayBalance(
-        year=today.year,
+        allowance=settings.holidays,
+        carried_over=carryover.holidays,
         used=sum(entry.leave_days for entry in booked if entry.date <= today),
         planned=sum(entry.leave_days for entry in booked if entry.date > today),
     )
