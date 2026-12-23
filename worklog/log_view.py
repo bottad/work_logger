@@ -27,6 +27,14 @@ def format_difference(hours):
     return f"{'+' if hours > 0 else ''}{hours:.2f}h"
 
 
+def format_hours(total):
+    """Return the hours of a day or week. Counted hours are only shown if they differ from the worked hours."""
+    text = f"worked: {total.worked:.2f}h"
+    if abs(total.counted - total.worked) > 0.005:
+        text += f", counted: {total.counted:.2f}h"
+    return text
+
+
 def print_work_log(work_log, next_year_entries=()):
     """Print the work log of a year. Entries of the next year are only listed as planned."""
     print(f"\nWeekly Work Log {work_log.settings.year}")
@@ -44,19 +52,15 @@ def print_week(week):
     for day in week.days:
         print_day(day)
 
+    expected = "" if week.is_regular else f", expected: {week.expected:.2f}h"
     hint = "" if week.days else "  <-- no entries"
     print(f"Total for week starting {week.start.strftime('%Y-%m-%d')}: "
-          f"worked: {week.worked:.2f}h, "
-          f"counted: {week.counted:.2f}h, "
-          f"expected: {week.expected:.2f}h, "
-          f"diff: {format_difference(week.difference)}{hint}")
+          f"{format_hours(week)}{expected}, diff: {format_difference(week.difference)}{hint}")
     print(SEPARATOR)
 
 
 def print_day(day):
-    line = f"{day.date.strftime('%a, %Y-%m-%d')}: worked: {day.worked:.2f}h"
-    if abs(day.counted - day.worked) > 0.005:
-        line += f", counted: {day.counted:.2f}h"
+    line = f"{day.date.strftime('%a, %Y-%m-%d')}: {format_hours(day)}"
 
     details = []
     if day.break_minutes > 0:

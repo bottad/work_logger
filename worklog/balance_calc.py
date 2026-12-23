@@ -76,6 +76,7 @@ class WeekTotal:
     start: date
     days: list[DayTotal]
     expected: float
+    is_regular: bool  # Whether it is a full week without a pensum change
 
     @property
     def worked(self):
@@ -210,9 +211,20 @@ def calculate_weeks(days, settings, today):
             for day in year_dates if settings.is_workday(day) and day <= last_expected
         )
         if logged_days or expected > 0:
-            weeks.append(WeekTotal(week_start, logged_days, expected))
+            weeks.append(WeekTotal(week_start, logged_days, expected, is_regular_week(week_start, settings)))
         week_start += timedelta(days=7)
     return weeks
+
+
+def is_regular_week(week_start, settings):
+    """Return whether the whole week expects the same hours as a full week at the pensum before it."""
+    week_dates = [week_start + timedelta(days=i) for i in range(7)]
+    whole_week = sum(
+        settings.get_daily_hours(day)
+        for day in week_dates if day.year == settings.year and settings.is_workday(day)
+    )
+    usual_pensum = settings.get_pensum(week_start - timedelta(days=1))
+    return abs(whole_week - settings.weekly_hours * usual_pensum) < 0.005
 
 
 def calculate_holidays(entries, settings, carryover, today):

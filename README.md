@@ -57,7 +57,7 @@ Once the program is running, you can use the following options from the main men
 
 #### View and Exit
 
-11. **View Work Log**: Display your work hours, grouped weekly. Each week shows the hours worked, counted (including leave), expected, and the difference.
+11. **View Work Log**: Display your work hours, grouped weekly. Each week shows the hours worked and the difference from the expected hours. The counted hours, which include leave, are only shown if they differ from the hours worked. The expected hours are only shown for special weeks: at the start of your contract, at New Year, and when the pensum changes.
 12. **View Past Year**: Display the work log of an earlier year.
 13. **Exit**: Exit the program.
 

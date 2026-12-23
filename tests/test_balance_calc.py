@@ -93,6 +93,31 @@ class ExpectedHoursTest(unittest.TestCase):
         self.assertEqual((first_week.start, first_week.expected), (date(2026, 12, 28), 1 * 8))
 
 
+class RegularWeekTest(unittest.TestCase):
+    def special_weeks(self, today, **settings):
+        """Return the first days of all weeks that are not regular."""
+        weeks = calculate([], today, **settings).weeks
+        return [week.start for week in weeks if not week.is_regular]
+
+    def test_current_week_is_regular(self):
+        self.assertEqual(self.special_weeks(MONDAY + timedelta(days=2)), [])
+
+    def test_start_during_the_week_is_special(self):
+        self.assertEqual(self.special_weeks(SUNDAY, start_date=MONDAY + timedelta(days=2)), [MONDAY])
+
+    def test_split_week_at_new_year_is_special(self):
+        self.assertEqual(self.special_weeks(date(2026, 12, 31)), [date(2026, 12, 28)])
+        january = {"year": 2027, "start_date": date(2027, 1, 1)}
+        self.assertEqual(self.special_weeks(date(2027, 1, 20), **january), [date(2026, 12, 28)])
+
+    def test_only_the_week_of_a_pensum_change_is_special(self):
+        next_monday = MONDAY + timedelta(days=7)
+        for change in (next_monday, next_monday + timedelta(days=2)):
+            with self.subTest(change=change):
+                pensum = {MONDAY: 1, change: 0.8}
+                self.assertEqual(self.special_weeks(MONDAY + timedelta(days=20), pensum=pensum), [next_monday])
+
+
 class PlannedLeaveTest(unittest.TestCase):
     def test_future_leave_does_not_change_the_balance(self):
         entries = [work(MONDAY, 9), leave(FRIDAY, PAID_TIME_OFF)]
