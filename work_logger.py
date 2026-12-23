@@ -59,8 +59,12 @@ def load_state():
                 break_start_time = datetime.strptime(state["break_start_time"], '%Y-%m-%d %H:%M:%S')
             total_break_duration = timedelta(seconds=state["total_break_duration"])
 
-# Function to delete the saved state file (after work day ends)
+# Function to reset the session and delete the saved state file (after work ends)
 def clear_state():
+    global start_time, break_start_time, total_break_duration
+    start_time = None
+    break_start_time = None
+    total_break_duration = timedelta()
     if os.path.exists(STATE_FILE):
         os.remove(STATE_FILE)
 
