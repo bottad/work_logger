@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from worklog import file_handling
 from worklog.balance_calc import PAID_TIME_OFF, LogEntry
-from worklog.year_loader import load_year
+from worklog.year_calc import calculate_year
 from worklog.year_settings import YearSettings
 
 LAST_DAY = date(2026, 12, 31)
@@ -33,22 +33,22 @@ class CarryoverTest(unittest.TestCase):
 
     def test_balance_is_carried_over(self):
         self.save_next_year()
-        work_log = load_year(2027, NEW_YEAR)
+        work_log = calculate_year(2027, NEW_YEAR)
         self.assertEqual((work_log.carried_over_hours, work_log.holidays.remaining), (-8, 27))
 
     def test_later_corrections_change_the_carryover(self):
         self.save_next_year()
         file_handling.append_entry(LogEntry(LAST_DAY, PAID_TIME_OFF, day_amount=1.0))
-        work_log = load_year(2027, NEW_YEAR)
+        work_log = calculate_year(2027, NEW_YEAR)
         self.assertEqual((work_log.carried_over_hours, work_log.holidays.remaining), (0, 26))
 
     def test_settings_replace_the_carryover(self):
         self.save_next_year(hours=3, holidays=0)
-        work_log = load_year(2027, NEW_YEAR)
+        work_log = calculate_year(2027, NEW_YEAR)
         self.assertEqual((work_log.carried_over_hours, work_log.holidays.remaining), (3, 25))
 
     def test_first_year_has_no_carryover(self):
-        self.assertEqual(load_year(2026, LAST_DAY).carried_over_hours, 0)
+        self.assertEqual(calculate_year(2026, LAST_DAY).carried_over_hours, 0)
 
 
 if __name__ == "__main__":

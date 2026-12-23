@@ -185,7 +185,7 @@ The log view shows the hours and holidays carried over below the weeks.
 - `worklog/`:
    - `work_session.py`: the running session, with its start, breaks and time worked
    - `year_settings.py`: the settings of a year
-   - `year_loader.py`: loads and calculates a year, including the carryover
+   - `year_calc.py`: loads and calculates a year, including the carryover
    - `file_handling.py`: reads and writes the files in `data/`
    - `balance_calc.py`: calculates daily, weekly and expected hours, and the holiday balance
    - `log_view.py`: prints the weekly work log

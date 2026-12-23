@@ -5,13 +5,13 @@ from datetime import date, datetime
 from worklog.file_handling import has_settings, list_years, load_settings, read_entries, save_settings
 from worklog.log_view import print_work_log
 from worklog.user_input import ask_date, ask_number, clear_console
-from worklog.year_loader import load_year
+from worklog.year_calc import calculate_year
 from worklog.year_settings import YearSettings
 
 
 def view_current_year():
     today = datetime.now().date()
-    show_work_log(load_year(today.year, today), read_entries(today.year + 1))
+    show_work_log(calculate_year(today.year, today), read_entries(today.year + 1))
 
 
 def view_past_year():
@@ -27,7 +27,7 @@ def view_past_year():
     elif choice not in years:
         print(f"There is no work log for {choice}.")
     else:
-        show_work_log(load_year(int(choice), today))
+        show_work_log(calculate_year(int(choice), today))
 
 
 def show_work_log(work_log, next_year_entries=()):

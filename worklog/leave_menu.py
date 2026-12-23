@@ -6,7 +6,7 @@ from worklog.balance_calc import COMPENSATION, PAID_TIME_OFF, PUBLIC_HOLIDAY, SI
 from worklog.log_view import format_day_amount
 from worklog.user_input import ask_date, ask_day_amount, clear_console
 from worklog.work_menu import log_entry
-from worklog.year_loader import load_year
+from worklog.year_calc import calculate_year
 
 
 def log_leave():
@@ -50,14 +50,14 @@ def log_paid_time_off():
 
     today = datetime.now().date()
     is_current_year = date.year == today.year
-    if is_current_year and day_amount > load_year(today.year, today).holidays.remaining:
+    if is_current_year and day_amount > calculate_year(today.year, today).holidays.remaining:
         print("You do not have enough paid time off remaining for this entry.")
         return
 
     append_leave(date, PAID_TIME_OFF, day_amount)
     print(f"Paid time off ({format_day_amount(day_amount)}) logged for {date}.")
     if is_current_year:
-        print(f"You have {load_year(today.year, today).holidays.remaining:.1f} days remaining in {today.year}.")
+        print(f"You have {calculate_year(today.year, today).holidays.remaining:.1f} days remaining in {today.year}.")
     else:
         print(f"It counts for {date.year} and was not checked against the remaining days.")
 
