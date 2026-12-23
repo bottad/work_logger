@@ -590,6 +590,16 @@ def build_leave_label(entry_type, day_amount):
         return f"public holiday ({day_amount_label(day_amount)})"
     return ""
 
+
+def get_expected_hours(week_start, today, today_has_hours):
+    """Return the pensum for a week, counting only the days so far in the current week."""
+    if week_start != today - timedelta(days=today.weekday()):
+        return PENSUM
+
+    days = today.weekday() + (1 if today_has_hours else 0)
+    return DAILY_WORK_HOURS * min(days, WORKDAYS)
+
+
 # Function to view the work logs with weekly aggregation and pensum comparison
 def view_work_log():
     clear_console()
@@ -655,6 +665,7 @@ def view_work_log():
         total_worked_all_weeks = 0
         total_pensum_relevant_all_weeks = 0
         total_diff_all_weeks = 0 
+        today_has_hours = daily_pensum_hours.get(today, 0) > 0
         print("\nWeekly Work Log")
         print("-" * 50)
 
@@ -662,21 +673,7 @@ def view_work_log():
             week_start = date - timedelta(days=date.weekday())  # Monday of the current week
             if current_week != week_start:
                 if current_week is not None:
-                    # Calculate the pensum for the week
-                    if current_week == today - timedelta(days=today.weekday()):  # If it's the current week
-                        # Determine how many weekdays (Mon-Fri) have passed, excluding today if not complete
-                        days_worked = today.weekday()  # Monday = 0, Friday = 4
-                        
-                        # Check if today's work hours have been fully logged
-                        if today in daily_pensum_hours:
-                            today_hours = daily_pensum_hours[today]
-                            if today_hours > 0:
-                                days_worked = today.weekday() + 1
-                                
-                        current_pensum = PENSUM * (days_worked / WORKDAYS)  # Adjust pensum for workdays
-                    else:
-                        current_pensum = PENSUM
-                    
+                    current_pensum = get_expected_hours(current_week, today, today_has_hours)
                     week_diff = weekly_pensum_hours[current_week] - current_pensum
                     total_diff_all_weeks += week_diff
                     sign = "+" if week_diff > 0 else ""
@@ -711,18 +708,7 @@ def view_work_log():
             total_pensum_relevant_all_weeks += pensum_for_day
 
         if current_week is not None:
-            if current_week == today - timedelta(days=today.weekday()):
-                days_worked = today.weekday()  # Monday = 0, Friday = 4
-
-                if today in daily_pensum_hours:  # If today's hours are logged
-                    today_hours = daily_pensum_hours[today]
-                    if today_hours > 0:
-                        days_worked = today.weekday() + 1
-
-                current_pensum = PENSUM * (days_worked / WORKDAYS)
-            else:
-                current_pensum = PENSUM
-
+            current_pensum = get_expected_hours(current_week, today, today_has_hours)
             week_diff = weekly_pensum_hours[current_week] - current_pensum
             total_diff_all_weeks += week_diff
             sign = "+" if week_diff > 0 else ""
