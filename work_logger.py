@@ -11,6 +11,7 @@ TOTAL_HOLIDAYS = 21  # Total number of holiday days allowed
 PENSUM = 42 * 0.9  # Weekly pensum in hours
 WORKDAYS = 5  # Monday to Friday (5 workdays)
 DAILY_WORK_HOURS = PENSUM / WORKDAYS
+LONG_BREAK_MINUTES = 90  # The status warns about a possibly forgotten break after this time
 
 #######################################
 # DO NOT CHANGE ANITHING BEYOND HERE! #
@@ -68,6 +69,71 @@ def clear_state():
     if os.path.exists(STATE_FILE):
         os.remove(STATE_FILE)
 
+def format_since(moment, now):
+    """Format as HH:MM, including the date if it is not today."""
+    return moment.strftime('%H:%M' if moment.date() == now.date() else '%Y-%m-%d %H:%M')
+
+
+def print_status():
+    """Print the running work session and break, if any."""
+    now = datetime.now()
+    print(f"\n--- Status ({now.strftime('%H:%M')}) ---")
+
+    open_break = now - break_start_time if break_start_time else timedelta()
+
+    if start_time is None:
+        print("Not working")
+    else:
+        breaks = total_break_duration + open_break
+        worked_hours = max(0, (now - start_time - breaks).total_seconds() / 3600)
+        print(f"Working since {format_since(start_time, now)} | worked: {worked_hours:.2f}h | "
+              f"breaks: {breaks.total_seconds() / 60:.0f} min")
+        if start_time.date() != now.date():
+            print("WARNING: this session started on an earlier day, forgot to stop work?")
+
+    if break_start_time is not None:
+        open_break_minutes = open_break.total_seconds() / 60
+        hint = "  <-- still running, forgot to end it?" if open_break_minutes > LONG_BREAK_MINUTES else ""
+        print(f"ON BREAK since {format_since(break_start_time, now)} ({open_break_minutes:.0f} min){hint}")
+
+
+def close_open_break(work_end):
+    """Ask when a still running break ended and add it to the total break time.
+
+    Returns False if the break started after work_end, so work cannot end there.
+    """
+    global break_start_time, total_break_duration
+
+    if break_start_time is None:
+        return True
+
+    since = format_since(break_start_time, datetime.now())
+    if break_start_time > work_end:
+        print(f"Your break started at {since}, after the end of work. Nothing was logged.")
+        return False
+
+    print(f"You are still on a break since {since}.")
+    while True:
+        answer = input("When did it end? (HH:MM, or Enter if it lasted until you stopped): ").strip()
+        if not answer:
+            break_end = work_end
+            break
+
+        try:
+            break_end = datetime.combine(break_start_time.date(), datetime.strptime(answer, '%H:%M').time())
+        except ValueError:
+            print("Invalid time. Please use HH:MM.")
+            continue
+
+        # The input has no seconds, so compare the start by minute
+        if break_start_time.replace(second=0, microsecond=0) <= break_end <= work_end:
+            break
+        print(f"The break must end between {since} and {format_since(work_end, datetime.now())}.")
+
+    total_break_duration += max(timedelta(), break_end - break_start_time)
+    break_start_time = None
+    return True
+
 
 def ensure_work_log_file():
     """Create the CSV file with header if it does not exist or is empty."""
@@ -94,6 +160,9 @@ def stop_work():
         return
 
     end_time = datetime.now()
+    if not close_open_break(end_time):
+        return
+
     total_minutes = (end_time - start_time).total_seconds() / 60
     break_minutes = max(0, round(total_break_duration.total_seconds() / 60))
     worked_minutes = max(0, total_minutes - break_minutes)
@@ -159,6 +228,7 @@ def manual_start_work():
     global start_time
 
     clear_console()
+    print_status()
 
     today = datetime.now().date()
     start_time_str = input("Enter the start time (HH:MM): ")
@@ -171,6 +241,7 @@ def manual_end_work():
     global start_time, total_break_duration
 
     clear_console()
+    print_status()
 
     if start_time is None:
         print("No work start entry found!")
@@ -178,6 +249,8 @@ def manual_end_work():
 
     end_time_str = input("Enter the end time (HH:MM): ")
     end_time = datetime.combine(datetime.now().date(), datetime.strptime(end_time_str, '%H:%M').time())
+    if not close_open_break(end_time):
+        return
 
     total_minutes = (end_time - start_time).total_seconds() / 60
     break_minutes = max(0, round(total_break_duration.total_seconds() / 60))
@@ -194,6 +267,7 @@ def manual_start_break():
     global break_start_time
 
     clear_console()
+    print_status()
 
     today = datetime.now().date()
     start_time_str = input("Enter the start time for break (HH:MM): ")
@@ -207,6 +281,7 @@ def manual_end_break():
     global break_start_time, total_break_duration
 
     clear_console()
+    print_status()
 
     today = datetime.now().date()
     end_time_str = input("Enter the end time for break (HH:MM): ")
@@ -636,6 +711,7 @@ def main_menu():
     load_state()
 
     while True:
+        print_status()
         print("\n--- Live Commands ---")
         print("1.  Start Work")
         print("2.  Stop Work")
@@ -654,9 +730,11 @@ def main_menu():
         print("11. View Work Log")
         print("12. Exit")
 
-        choice = input("Enter your choice: ")
+        choice = input("Enter your choice (Enter to refresh the status): ").strip()
 
-        if choice == '1':
+        if choice == '':
+            clear_console()
+        elif choice == '1':
             start_work()
         elif choice == '2':
             stop_work()

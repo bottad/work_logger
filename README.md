@@ -9,6 +9,8 @@ This Python program is designed to track working hours, breaks, and holidays. It
 - **Leave Tracking**: Log paid time off, compensation days, and sick days from one menu entry.
 - **Public Holidays**: Log public holidays which count as full working hours but don't affect your holiday balance.
 - **View Work Log**: View work hours with weekly aggregation and compare with a weekly pensum (default 42 hours).
+- **Status Display**: The menu shows the running session, worked time, breaks, and a warning if a break or session seems forgotten. Press Enter in the main menu to refresh it.
+- **Forgotten Breaks**: Stopping work during a break asks when the break ended.
 - **Save and Load State**: Work sessions are saved in case of program exit, so you can resume where you left off.
 
 ## Prerequisites
@@ -144,6 +146,7 @@ Only paid time off entries from the current year reduce the shown holiday balanc
 
 - The default pensum is 42 hours per week, and holidays are logged as 8.4 hours per day.
 - You can change the pensum and holiday values by modifying the respective variables inside the program (`PENSUM` and `TOTAL_HOLIDAYS`).
+- `LONG_BREAK_MINUTES` sets after how many minutes a running break is flagged as possibly forgotten (default 90).
 
 ### Data Backup
 
