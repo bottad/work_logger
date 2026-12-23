@@ -7,6 +7,7 @@ from collections import defaultdict
 from pathlib import Path
 
 # CHANGE TO YOUR NEEDS
+START_DATE = datetime.strptime("2026-03-01", "%Y-%m-%d").date()  # First day hours are expected (YYYY-MM-DD)
 TOTAL_HOLIDAYS = 21  # Total number of holiday days allowed
 PENSUM = 42 * 0.9  # Weekly pensum in hours
 WORKDAYS = 5  # Monday to Friday (5 workdays)
@@ -592,12 +593,12 @@ def build_leave_label(entry_type, day_amount):
 
 
 def get_expected_hours(week_start, today, today_has_hours):
-    """Return the pensum for a week, counting only the days so far in the current week."""
-    if week_start != today - timedelta(days=today.weekday()):
-        return PENSUM
-
-    days = today.weekday() + (1 if today_has_hours else 0)
-    return DAILY_WORK_HOURS * min(days, WORKDAYS)
+    """Return the pensum for a week, counting only the days from START_DATE up to today."""
+    first_day = max(0, (START_DATE - week_start).days)
+    days = WORKDAYS
+    if week_start == today - timedelta(days=today.weekday()):
+        days = min(today.weekday() + (1 if today_has_hours else 0), WORKDAYS)
+    return DAILY_WORK_HOURS * max(0, days - first_day)
 
 
 # Function to view the work logs with weekly aggregation and pensum comparison
@@ -661,7 +662,6 @@ def view_work_log():
             weekly_pensum_hours[week_start] += daily_pensum_hours[date]
 
         # Print daily hours block-wise by week
-        current_week = None
         total_worked_all_weeks = 0
         total_pensum_relevant_all_weeks = 0
         total_diff_all_weeks = 0 
@@ -669,56 +669,54 @@ def view_work_log():
         print("\nWeekly Work Log")
         print("-" * 50)
 
-        for date in sorted(daily_pensum_hours.keys()):
-            week_start = date - timedelta(days=date.weekday())  # Monday of the current week
-            if current_week != week_start:
-                if current_week is not None:
-                    current_pensum = get_expected_hours(current_week, today, today_has_hours)
-                    week_diff = weekly_pensum_hours[current_week] - current_pensum
-                    total_diff_all_weeks += week_diff
-                    sign = "+" if week_diff > 0 else ""
-                    print(f"Total for week starting {current_week.strftime('%Y-%m-%d')}: "
-                        f"worked: {weekly_worked_hours[current_week]:.2f}h, "
-                        f"pensum: {weekly_pensum_hours[current_week]:.2f}h, "
-                        f"diff: {sign}{week_diff:.2f}h")
-                    print("-" * 50)
-                current_week = week_start
+        # Go through every week, so weeks without entries count as missing hours
+        first_date = min([START_DATE, *daily_pensum_hours])
+        week_start = first_date - timedelta(days=first_date.weekday())
+        while week_start <= today:
+            week_days = [week_start + timedelta(days=i) for i in range(7)]
+            logged_days = [day for day in week_days if day in daily_pensum_hours]
+            for date in logged_days:
+                worked_for_day = daily_worked_hours[date]
+                pensum_for_day = daily_pensum_hours[date]
+                total_break_for_day = daily_breaks[date]
+                labels = sorted(daily_labels[date])
 
-            worked_for_day = daily_worked_hours[date]
-            pensum_for_day = daily_pensum_hours[date]
-            total_break_for_day = daily_breaks[date]
-            labels = sorted(daily_labels[date])
+                detail_parts = []
+                if total_break_for_day > 0:
+                    detail_parts.append(f"Break: {total_break_for_day:.0f} minutes")
+                if labels:
+                    detail_parts.append(", ".join(labels))
 
-            detail_parts = []
-            if total_break_for_day > 0:
-                detail_parts.append(f"Break: {total_break_for_day:.0f} minutes")
-            if labels:
-                detail_parts.append(", ".join(labels))
+                line = f"{date.strftime('%a, %Y-%m-%d')}: worked: {worked_for_day:.2f}h"
+                if abs(pensum_for_day - worked_for_day) > 0.005:
+                    line += f", counted: {pensum_for_day:.2f}h"
 
-            line = f"{date.strftime('%a, %Y-%m-%d')}: worked: {worked_for_day:.2f}h"
-            if abs(pensum_for_day - worked_for_day) > 0.005:
-                line += f", counted: {pensum_for_day:.2f}h"
+                if detail_parts:
+                    print(f"{line} ({'; '.join(detail_parts)})")
+                else:
+                    print(line)
 
-            if detail_parts:
-                print(f"{line} ({'; '.join(detail_parts)})")
-            else:
-                print(line)
+                total_worked_all_weeks += worked_for_day
+                total_pensum_relevant_all_weeks += pensum_for_day
 
-            total_worked_all_weeks += worked_for_day
-            total_pensum_relevant_all_weeks += pensum_for_day
+            expected_hours = get_expected_hours(week_start, today, today_has_hours)
+            if logged_days or expected_hours > 0:
+                week_diff = weekly_pensum_hours[week_start] - expected_hours
+                total_diff_all_weeks += week_diff
+                sign = "+" if week_diff > 0 else ""
+                hint = "" if logged_days else "  <-- no entries"
+                print(f"Total for week starting {week_start.strftime('%Y-%m-%d')}: "
+                    f"worked: {weekly_worked_hours[week_start]:.2f}h, "
+                    f"counted: {weekly_pensum_hours[week_start]:.2f}h, "
+                    f"expected: {expected_hours:.2f}h, "
+                    f"diff: {sign}{week_diff:.2f}h{hint}")
+                print("-" * 50)
 
-        if current_week is not None:
-            current_pensum = get_expected_hours(current_week, today, today_has_hours)
-            week_diff = weekly_pensum_hours[current_week] - current_pensum
-            total_diff_all_weeks += week_diff
-            sign = "+" if week_diff > 0 else ""
-            print(f"Total for week starting {current_week.strftime('%Y-%m-%d')}: "
-                f"worked: {weekly_worked_hours[current_week]:.2f}h, "
-                f"pensum: {weekly_pensum_hours[current_week]:.2f}h, "
-                f"diff: {sign}{week_diff:.2f}h")
+            week_start += timedelta(days=7)
 
         # Summary
-        print("-" * 50)
+        if first_date < START_DATE:
+            print(f"WARNING: there are entries before START_DATE ({START_DATE}), they count fully as overtime.")
         overall_sign = "+" if total_diff_all_weeks > 0 else ""
         print(f"Total actually worked: {total_worked_all_weeks:.2f}h")
         print(f"Total counted: {total_pensum_relevant_all_weeks:.2f}h")

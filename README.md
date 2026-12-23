@@ -8,7 +8,7 @@ This Python program is designed to track working hours, breaks, and holidays. It
 - **Manual Logging**: Manually log work hours or breaks for current or past days.
 - **Leave Tracking**: Log paid time off, compensation days, and sick days from one menu entry.
 - **Public Holidays**: Log public holidays which count as full working hours but don't affect your holiday balance.
-- **View Work Log**: View work hours with weekly aggregation and compare with a weekly pensum (default 42 hours).
+- **View Work Log**: View work hours with weekly aggregation and compare with your weekly pensum (default 37.8 hours, 90% of 42).
 - **Status Display**: The menu shows the running session, worked time, breaks, and a warning if a break or session seems forgotten. Press Enter in the main menu to refresh it.
 - **Forgotten Breaks**: Stopping work during a break asks when the break ended.
 - **Save and Load State**: Work sessions are saved in case of program exit, so you can resume where you left off.
@@ -61,7 +61,7 @@ Once the program is running, you can use the following options from the main men
 
 #### View and Exit
 
-11. **View Work Log**: Display your work hours, grouped weekly, and compare against the pensum.
+11. **View Work Log**: Display your work hours, grouped weekly. Each week shows the hours worked, counted (including leave), expected, and the difference.
 12. **Exit**: Exit the program.
 
 ### File Structure
@@ -86,49 +86,38 @@ Paid time off usage is derived directly from `data/work_hours.csv` by summing `P
 
 #### Manual:
 
-Imagine you forgot to log your working hours or breaks for an entire day because you were working on-site without access to your computer. The next day, you want to ensure your times are accurately logged.
+**You forgot to log something today:** use options 5 to 8 to enter the time yourself. For example, you started at 09:00 and had lunch from 12:30 to 13:15, but only open the program in the afternoon:
 
-In this case, you can use the manual functions to retrospectively log the missing data. Here's how it would work:
-
-1. **Manual Start Work**:
-   You remember you started working at 09:00 AM yesterday. Instead of starting work in real-time, you can use the manual start function to log the start time for the previous day.
-   
-   **Command**: `Manually Start Work`
-
-   **Input**: 
+1. **Manually Start Work**:
    ```
-   Enter the start time (HH:MM): 09:00
+   Enter the start time (HH:MM, or Enter to cancel): 09:00
    ```
 
-2. **Manual Start Break**:
-   You also recall taking a lunch break at 12:30 PM. You can log this using the manual start break function.
-
-   **Command**: `Manually Start Break`
-
-   **Input**:
+2. **Manually Start Break**:
    ```
-   Enter the start time for break (HH:MM): 12:30
+   Enter the start time for break (HH:MM, or Enter to cancel): 12:30
    ```
 
-3. **Manual End Break**:
-   After lunch, you ended your break at 1:15 PM. Use the manual end break function to log the end of your break.
-
-   **Command**: `Manually End Break`
-
-   **Input**:
+3. **Manually End Break**:
    ```
-   Enter the end time for break (HH:MM): 13:15
+   Enter the end time for break (HH:MM, or Enter to cancel): 13:15
    ```
 
-4. **Manual End Work**:
-   Finally, you remember finishing your work day at 5:30 PM. You can use the manual end work function to log the end of your working hours.
-
-   **Command**: `Manually End Work`
-
-   **Input**:
+4. At the end of the day, select **Stop Work** as usual, or **Manually Stop Work** to enter an earlier time:
    ```
-   Enter the end time (HH:MM): 17:30
+   Enter the end time (HH:MM, or Enter to cancel): 17:30
    ```
+
+**You forgot to log a whole past day:** use **Manual Log for a Past Day**, for example after working on-site without your computer:
+
+```
+Enter the date for the work log (YYYY-MM-DD): 2026-03-02
+Enter start time (HH:MM, or Enter to cancel): 09:00
+Enter end time (HH:MM, or Enter to cancel): 17:30
+Enter total break time in minutes (optional, press Enter to skip): 45
+```
+
+**You forgot to stop work on an earlier day:** use **Manually Stop Work**. The end time is logged for the day the session started.
 
 ### Leave Types
 
@@ -146,8 +135,11 @@ Leave can be logged ahead. Entries after today are listed as planned and only co
 
 ### Customization
 
-- The default pensum is 42 hours per week, and holidays are logged as 8.4 hours per day.
-- You can change the pensum and holiday values by modifying the respective variables inside the program (`PENSUM` and `TOTAL_HOLIDAYS`).
+Change these settings at the top of `work_logger.py`:
+
+- `PENSUM` is your weekly pensum in hours (default `42 * 0.9` = 37.8). A full day of leave counts as one fifth of it (7.56 hours).
+- `TOTAL_HOLIDAYS` is your number of paid holidays per year (default 21).
+- `START_DATE` is the first day of your contract. Hours are expected from that day on, and weeks without entries count as missing hours.
 - `LONG_BREAK_MINUTES` sets after how many minutes a running break is flagged as possibly forgotten (default 90).
 
 ### Data Backup
@@ -156,4 +148,4 @@ Make sure to back up the `data/work_hours.csv` file regularly to avoid losing yo
 
 ### License
 
-This project is licensed under the [MIT License](LICENSE). You are free to use, modify, and distribute this software, provided that the original license and copyright notice are included in all copies or substantial portions of the software.
+This project is licensed under the [MIT License](LICENSE.md). You are free to use, modify, and distribute this software, provided that the original license and copyright notice are included in all copies or substantial portions of the software.
