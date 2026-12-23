@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from worklog.balance_calc import WORK, LogEntry
-from worklog.file_handling import append_entry, delete_session, has_settings, save_session
+from worklog.file_handling import add_entry, delete_session, has_settings, save_session
 from worklog.status_view import format_since, print_status
 from worklog.user_input import ask_time, clear_console
 
@@ -183,7 +183,7 @@ def create_work_entry(start, end, break_minutes):
 
 
 def log_entry(entry):
-    append_entry(entry)
+    add_entry(entry)
     print(f"Work logged for {entry.date}")
     year = entry.date.year
     if year < datetime.now().year and not has_settings(year):

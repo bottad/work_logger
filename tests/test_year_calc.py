@@ -38,7 +38,7 @@ class CarryoverTest(unittest.TestCase):
 
     def test_later_corrections_change_the_carryover(self):
         self.save_next_year()
-        file_handling.append_entry(LogEntry(LAST_DAY, PAID_TIME_OFF, day_amount=1.0))
+        file_handling.add_entry(LogEntry(LAST_DAY, PAID_TIME_OFF, day_amount=1.0))
         work_log = calculate_year(2027, NEW_YEAR)
         self.assertEqual((work_log.carried_over_hours, work_log.holidays.remaining), (0, 26))
 

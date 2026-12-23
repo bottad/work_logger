@@ -69,6 +69,7 @@ The program uses the following files to store data:
 - `data/<year>/work_hours.csv`: Stores the work and leave entries of the year using this schema:
    - `date,start,end,break_minutes,entry_type,day_amount`
    - `entry_type` values: `WORK`, `PAID_TIME_OFF`, `COMPENSATION`, `SICK_DAY`, `PUBLIC_HOLIDAY`
+   - The entries are sorted by date whenever one is added.
 - `data/work_state.json`: Saves the current work session's state until this work day is finished (start time, break time).
 
 ### Example Workflow

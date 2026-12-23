@@ -138,33 +138,52 @@ def save_settings(settings):
     (get_year_dir(settings.year) / SETTINGS_NAME).write_text(text, encoding='utf-8')
 
 
-def append_entry(entry):
-    """Add an entry to the end of the work log of its year."""
-    path = get_year_dir(entry.date.year) / LOG_NAME
-    path.parent.mkdir(parents=True, exist_ok=True)
-    is_new = not path.exists() or path.stat().st_size == 0
-    with open(path, mode='a', newline='') as file:
-        writer = csv.writer(file)
-        if is_new:
-            writer.writerow(LOG_HEADER)
-        writer.writerow([
-            entry.date.strftime('%Y-%m-%d'),
-            entry.start.strftime(TIME_FORMAT) if entry.start else "",
-            entry.end.strftime(TIME_FORMAT) if entry.end else "",
-            entry.break_minutes,
-            entry.entry_type,
-            "" if entry.day_amount is None else entry.day_amount,
-        ])
+def add_entry(entry):
+    """Add an entry to the work log of its year, keeping the file sorted by date."""
+    new_row = [
+        entry.date.strftime('%Y-%m-%d'),
+        entry.start.strftime(TIME_FORMAT) if entry.start else "",
+        entry.end.strftime(TIME_FORMAT) if entry.end else "",
+        entry.break_minutes,
+        entry.entry_type,
+        "" if entry.day_amount is None else entry.day_amount,
+    ]
+    rows = [row for row in read_rows(entry.date.year) if row != LOG_HEADER]
+    write_rows(entry.date.year, [LOG_HEADER, *sorted([*rows, new_row], key=get_sort_key)])
 
 
-def read_entries(year):
-    """Return all valid entries of a year, or none if nothing is logged yet."""
+def get_sort_key(row):
+    """Sort by date, then leave before work by start time. Invalid rows are kept at the end."""
+    entry = parse_row(row)
+    if entry is None:
+        return date.max, datetime.min
+    return entry.date, entry.start or datetime.min
+
+
+def read_rows(year):
+    """Return all rows of a work log, or none if nothing is logged yet."""
     path = get_year_dir(year) / LOG_NAME
     if not path.exists():
         return []
 
     with open(path, mode='r', newline='') as file:
-        entries = [parse_row(row) for row in csv.reader(file)]
+        return [row for row in csv.reader(file) if row]
+
+
+def write_rows(year, rows):
+    path = get_year_dir(year) / LOG_NAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    # Replace the log only once the new one is complete, so an interruption cannot damage it
+    new_path = path.with_suffix(".tmp")
+    with open(new_path, mode='w', newline='') as file:
+        csv.writer(file).writerows(rows)
+    new_path.replace(path)
+
+
+def read_entries(year):
+    """Return all valid entries of a year, or none if nothing is logged yet."""
+    entries = [parse_row(row) for row in read_rows(year)]
     return [entry for entry in entries if entry is not None]
 
 
