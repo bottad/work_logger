@@ -135,12 +135,27 @@ Leave can be logged ahead. Entries after today are listed as planned and only co
 
 ### Customization
 
-Change these settings at the top of `work_logger.py`:
+Change these settings in `config.py`:
 
 - `PENSUM` is your weekly pensum in hours (default `42 * 0.9` = 37.8). A full day of leave counts as one fifth of it (7.56 hours).
 - `TOTAL_HOLIDAYS` is your number of paid holidays per year (default 21).
 - `START_DATE` is the first day of your contract. Hours are expected from that day on, and weeks without entries count as missing hours.
 - `LONG_BREAK_MINUTES` sets after how many minutes a running break is flagged as possibly forgotten (default 90).
+
+### Code Structure
+
+- `work_logger.py`: start file with the main menu
+- `config.py`: your settings
+- `worklog/`:
+   - `work_session.py`: the running session, with its start, breaks and time worked
+   - `file_handler.py`: reads and writes the files in `data/`
+   - `balance_calc.py`: calculates daily, weekly and expected hours, and the holiday balance
+   - `log_view.py`: prints the weekly work log
+   - `status_view.py`: prints the status above the menus
+   - `work_menu.py`: menu options for work and breaks
+   - `leave_menu.py`: menu option for leave
+   - `user_input.py`: asks for times, dates and full or half days
+- `tests/`: run them with `python -m unittest`
 
 ### Data Backup
 
