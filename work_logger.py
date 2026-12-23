@@ -74,6 +74,28 @@ def format_since(moment, now):
     return moment.strftime('%H:%M' if moment.date() == now.date() else '%Y-%m-%d %H:%M')
 
 
+def ask_time(prompt, day, earliest=None, latest=None):
+    """Ask for a time on the given day until it is valid. Returns None if left empty."""
+    while True:
+        answer = input(prompt).strip()
+        if not answer:
+            return None
+
+        try:
+            moment = datetime.combine(day, datetime.strptime(answer, '%H:%M').time())
+        except ValueError:
+            print("Invalid time. Please use HH:MM.")
+            continue
+
+        # The input has no seconds, so compare the earliest time by minute
+        if earliest and moment < earliest.replace(second=0, microsecond=0):
+            print(f"The time must not be before {earliest.strftime('%H:%M')}.")
+        elif latest and moment > latest:
+            print(f"The time must not be after {latest.strftime('%H:%M')}.")
+        else:
+            return max(moment, earliest) if earliest else moment
+
+
 def print_status():
     """Print the running work session and break, if any."""
     now = datetime.now()
@@ -113,24 +135,12 @@ def close_open_break(work_end):
         return False
 
     print(f"You are still on a break since {since}.")
-    while True:
-        answer = input("When did it end? (HH:MM, or Enter if it lasted until you stopped): ").strip()
-        if not answer:
-            break_end = work_end
-            break
+    break_end = ask_time(
+        "When did it end? (HH:MM, or Enter if it lasted until you stopped): ",
+        break_start_time.date(), earliest=break_start_time, latest=work_end
+    ) or work_end
 
-        try:
-            break_end = datetime.combine(break_start_time.date(), datetime.strptime(answer, '%H:%M').time())
-        except ValueError:
-            print("Invalid time. Please use HH:MM.")
-            continue
-
-        # The input has no seconds, so compare the start by minute
-        if break_start_time.replace(second=0, microsecond=0) <= break_end <= work_end:
-            break
-        print(f"The break must end between {since} and {format_since(work_end, datetime.now())}.")
-
-    total_break_duration += max(timedelta(), break_end - break_start_time)
+    total_break_duration += break_end - break_start_time
     break_start_time = None
     return True
 
@@ -231,8 +241,12 @@ def manual_start_work():
     print_status()
 
     today = datetime.now().date()
-    start_time_str = input("Enter the start time (HH:MM): ")
-    start_time = datetime.combine(today, datetime.strptime(start_time_str, '%H:%M').time())
+    new_start_time = ask_time("Enter the start time (HH:MM, or Enter to cancel): ", today)
+    if new_start_time is None:
+        print("Cancelled.")
+        return
+
+    start_time = new_start_time
     save_state()
     print(f"Manual work started on {today} at {start_time.time()}.")
 
@@ -247,8 +261,11 @@ def manual_end_work():
         print("No work start entry found!")
         return
 
-    end_time_str = input("Enter the end time (HH:MM): ")
-    end_time = datetime.combine(datetime.now().date(), datetime.strptime(end_time_str, '%H:%M').time())
+    # Use the day the session started, in case stopping was forgotten on an earlier day
+    end_time = ask_time("Enter the end time (HH:MM, or Enter to cancel): ", start_time.date(), earliest=start_time)
+    if end_time is None:
+        print("Cancelled.")
+        return
     if not close_open_break(end_time):
         return
 
@@ -269,12 +286,17 @@ def manual_start_break():
     clear_console()
     print_status()
 
-    today = datetime.now().date()
-    start_time_str = input("Enter the start time for break (HH:MM): ")
-    break_start_time = datetime.combine(today, datetime.strptime(start_time_str, '%H:%M').time())
-    
+    day = start_time.date() if start_time else datetime.now().date()
+    new_break_start_time = ask_time(
+        "Enter the start time for break (HH:MM, or Enter to cancel): ", day, earliest=start_time
+    )
+    if new_break_start_time is None:
+        print("Cancelled.")
+        return
+
+    break_start_time = new_break_start_time
     save_state()
-    print(f"Manual break started on {today} at {break_start_time.time()}.")
+    print(f"Manual break started on {day} at {break_start_time.time()}.")
 
 # Function to manually end break
 def manual_end_break():
@@ -283,31 +305,41 @@ def manual_end_break():
     clear_console()
     print_status()
 
-    today = datetime.now().date()
-    end_time_str = input("Enter the end time for break (HH:MM): ")
-    end_time = datetime.combine(today, datetime.strptime(end_time_str, '%H:%M').time())
+    if break_start_time is None:
+        print("No break start entry found!")
+        return
 
-    if break_start_time:
-        hours = (end_time - break_start_time).total_seconds() / 3600  # Calculate break duration
-        total_break_duration += timedelta(hours=hours)
-        break_start_time = None
-        
-        save_state()
-        print(f"Manual break ended on {today} at {end_time.time()}. Total break duration: {hours:.2f} hours.")
-    else:
-        print("No break start entry found for today.")
+    day = break_start_time.date()
+    end_time = ask_time(
+        "Enter the end time for break (HH:MM, or Enter to cancel): ", day, earliest=break_start_time
+    )
+    if end_time is None:
+        print("Cancelled.")
+        return
+
+    break_duration = end_time - break_start_time
+    total_break_duration += break_duration
+    break_start_time = None
+    save_state()
+    print(f"Manual break ended on {day} at {end_time.time()}. "
+          f"Break duration: {break_duration.total_seconds() / 60:.0f} minutes.")
 
 # Function to manually log work for a past day
 def manual_log():
     clear_console()
     try:
         date_str = input("Enter the date for the work log (YYYY-MM-DD): ")
-        start_time_str = input("Enter start time (HH:MM): ")
-        end_time_str = input("Enter end time (HH:MM): ")
-
         work_date = datetime.strptime(date_str, '%Y-%m-%d')
-        start_time = datetime.strptime(f"{date_str} {start_time_str}", '%Y-%m-%d %H:%M')
-        end_time = datetime.strptime(f"{date_str} {end_time_str}", '%Y-%m-%d %H:%M')
+
+        start_time = ask_time("Enter start time (HH:MM, or Enter to cancel): ", work_date.date())
+        if start_time is None:
+            print("Cancelled.")
+            return
+
+        end_time = ask_time("Enter end time (HH:MM, or Enter to cancel): ", work_date.date(), earliest=start_time)
+        if end_time is None:
+            print("Cancelled.")
+            return
 
         break_time_minutes_input = input("Enter total break time in minutes (optional, press Enter to skip): ")
         break_minutes = max(0, int(break_time_minutes_input)) if break_time_minutes_input else 0
@@ -322,11 +354,14 @@ def manual_log():
     except ValueError as e:
         print(f"Error: {e}. Please enter the date and times in the correct format.")
 
-def get_used_paid_time_off_for_year(year):
+def get_paid_time_off_for_year(year):
+    """Return the paid time off days of a year as (used, planned after today)."""
     used_days = 0.0
+    planned_days = 0.0
+    today = datetime.now().date()
 
     if not os.path.exists(FILE_NAME):
-        return used_days
+        return used_days, planned_days
 
     with open(FILE_NAME, mode='r') as file:
         reader = csv.reader(file)
@@ -342,9 +377,12 @@ def get_used_paid_time_off_for_year(year):
                 continue
 
             day_amount = parsed["day_amount"] if parsed["day_amount"] is not None else 1.0
-            used_days += day_amount
+            if parsed["date"] > today:
+                planned_days += day_amount
+            else:
+                used_days += day_amount
 
-    return used_days
+    return used_days, planned_days
 
 
 def get_day_amount_input():
@@ -375,15 +413,14 @@ def manual_log_paid_time_off():
         current_year = datetime.now().year
 
         if pto_date.year == current_year:
-            used_holidays = get_used_paid_time_off_for_year(current_year)
-            if used_holidays + day_amount > TOTAL_HOLIDAYS:
+            booked_holidays = sum(get_paid_time_off_for_year(current_year))
+            if booked_holidays + day_amount > TOTAL_HOLIDAYS:
                 print("You do not have enough paid time off remaining for this entry.")
                 return
 
         log_work(pto_date, pto_date, 0, entry_type="PAID_TIME_OFF", day_amount=day_amount)
 
-        used_holidays = get_used_paid_time_off_for_year(current_year)
-        remaining_holidays = TOTAL_HOLIDAYS - used_holidays
+        remaining_holidays = TOTAL_HOLIDAYS - sum(get_paid_time_off_for_year(current_year))
         print(
             f"Paid time off ({day_amount_label(day_amount)}) logged for {pto_date.strftime('%Y-%m-%d')}. "
             f"You have {remaining_holidays:.1f} days remaining in {current_year}."
@@ -565,6 +602,8 @@ def view_work_log():
         daily_has_sick_day = defaultdict(bool)
         weekly_worked_hours = defaultdict(float)
         weekly_pensum_hours = defaultdict(float)
+        planned_entries = []
+        today = datetime.now().date()
 
         with open(FILE_NAME, mode='r') as file:
             reader = csv.reader(file)
@@ -575,6 +614,13 @@ def view_work_log():
 
                 date = parsed["date"]
                 entry_type = parsed["entry_type"]
+
+                # Future entries only count once their day arrives
+                if date > today:
+                    label = build_leave_label(entry_type, parsed["day_amount"]) or entry_type.lower()
+                    planned_entries.append((date, label))
+                    continue
+
                 worked_hours, credited_hours = get_entry_hour_split(parsed)
 
                 daily_worked_hours[date] += worked_hours
@@ -609,7 +655,6 @@ def view_work_log():
         total_worked_all_weeks = 0
         total_pensum_relevant_all_weeks = 0
         total_diff_all_weeks = 0 
-        today = datetime.now().date()
         print("\nWeekly Work Log")
         print("-" * 50)
 
@@ -694,9 +739,16 @@ def view_work_log():
         print(f"Overall difference from pensum: {overall_sign}{total_diff_all_weeks:.2f}h")
 
         current_year = datetime.now().year
-        used_holidays = get_used_paid_time_off_for_year(current_year)
-        remaining_holidays = TOTAL_HOLIDAYS - used_holidays
-        print(f"Paid time off ({current_year}): \n\r   Used: {used_holidays:.1f}/{TOTAL_HOLIDAYS:.1f} days, remainining: {remaining_holidays:.1f} days")
+        used_holidays, planned_holidays = get_paid_time_off_for_year(current_year)
+        remaining_holidays = TOTAL_HOLIDAYS - used_holidays - planned_holidays
+        print(f"Paid time off ({current_year}):")
+        print(f"   Used: {used_holidays:.1f}, planned: {planned_holidays:.1f}, "
+              f"remaining: {remaining_holidays:.1f} of {TOTAL_HOLIDAYS} days")
+
+        if planned_entries:
+            print("\nPlanned (not counted yet):")
+            for date, label in sorted(planned_entries):
+                print(f"   {date.strftime('%a, %Y-%m-%d')}: {label}")
 
     except FileNotFoundError:
         print("No work log found. Start logging your hours first.")

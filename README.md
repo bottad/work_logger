@@ -142,6 +142,8 @@ In this case, you can use the manual functions to retrospectively log the missin
 
 Only paid time off entries from the current year reduce the shown holiday balance.
 
+Leave can be logged ahead. Entries after today are listed as planned and only count towards your hours once their day arrives. Planned paid time off is already deducted from the remaining days.
+
 ### Customization
 
 - The default pensum is 42 hours per week, and holidays are logged as 8.4 hours per day.
